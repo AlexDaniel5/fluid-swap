@@ -34,6 +34,20 @@ public final class Player {
     public boolean dashing() { return dashTime > 0; }
 
     /**
+     * Ground slam (T): extra downward speed stacked on top of normal falling.
+     * Starts at {@link World#SLAM_SPEED} and decays exponentially back to 0, so
+     * the fall jolts and then eases back to normal. 0 when not slamming.
+     */
+    public double slamBoost = 0;
+    /** Seconds until another slam may start. */
+    public double slamCooldown = 0;
+    /** Whether a slam is available: spent by slamming, refilled by landing, water or a waterfall. */
+    public boolean slamReady = true;
+
+    /** @return true while a slam is in progress. */
+    public boolean slamming() { return slamBoost > 0; }
+
+    /**
      * What the character is moving through. When regions overlap (a waterfall
      * poured into a pool, say) the priority is explicit and in declaration
      * order: WATERFALL beats WATER beats LAND beats AIR.

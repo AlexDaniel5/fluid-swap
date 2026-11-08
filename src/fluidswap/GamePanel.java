@@ -35,6 +35,7 @@ public final class GamePanel extends JPanel {
 
     private boolean left, right, jump, down;
     private boolean dashHeld; // F is down (a dash fires once per press, not on key repeat)
+    private boolean slamHeld; // T is down (likewise one slam per press)
     private long frame; // animation counter for the waterfalls
 
     // Blocks are static, so each is rendered once into a sprite (see
@@ -83,6 +84,13 @@ public final class GamePanel extends JPanel {
     private static final double GHOST_LIFE = 0.22;
     private final List<double[]> ghosts = new ArrayList<>(); // {x, y, life}
     private int seenDashes;
+
+    // Slam effects (view-layer only): the dash afterimages are reused for the
+    // vertical streak; an impact leaves a flat shockwave spreading along the
+    // floor ({x, y, life, wet}) and a kick of marble dust / water.
+    private static final double SHOCK_LIFE = 0.35;
+    private final List<double[]> shocks = new ArrayList<>();
+    private int seenSlams, seenSlamBounces;
 
     public GamePanel(World world) {
         this.world = world;
@@ -136,6 +144,12 @@ public final class GamePanel extends JPanel {
                 }
                 dashHeld = down;
             }
+            case KeyEvent.VK_T -> {
+                if (down && !slamHeld) {
+                    world.slamRequested = true;
+                }
+                slamHeld = down;
+            }
         }
     }
 
@@ -150,10 +164,13 @@ public final class GamePanel extends JPanel {
     /** Restart the level and reset view-only effects back to a fresh start. */
     private void playAgain() {
         world.restart();
-        left = right = jump = down = dashHeld = false;
+        left = right = jump = down = dashHeld = slamHeld = false;
         droplets.clear();
         ghosts.clear();
+        shocks.clear();
         seenDashes = world.dashes;
+        seenSlams = world.slams;
+        seenSlamBounces = world.slamBounces;
         dripTime = dripAccum = splashCooldown = 0;
         seenWaterExits = world.waterExits;
         prevDead = false;
@@ -181,6 +198,7 @@ public final class GamePanel extends JPanel {
         }
         prevDead = world.dead;
         updateDashFx(dt);
+        updateSlamFx(dt);
         updateSplash(dt);
         updateCamera(dt);
         frame++;
@@ -221,6 +239,66 @@ public final class GamePanel extends JPanel {
             d.life = d.maxLife = 0.25 + fx.nextDouble() * 0.2;
             d.size = 1;
             droplets.add(d);
+        }
+    }
+
+    /**
+     * Slam: a puff above the orb as it starts, a vertical afterimage streak
+     * while it drives down, and a shockwave + debris kick on impact.
+     */
+    private void updateSlamFx(double dt) {
+        Player p = world.player;
+        if (world.slams != seenSlams) {
+            seenSlams = world.slams;
+            for (int i = 0; i < 10; i++) {
+                Droplet d = new Droplet();
+                d.smoke = true;
+                d.x = p.pos.x + (fx.nextDouble() - 0.5) * p.radius * 1.6;
+                d.y = p.pos.y - p.radius * 0.6;
+                d.vx = (fx.nextDouble() - 0.5) * 160;
+                d.vy = -(40 + fx.nextDouble() * 120);
+                d.life = d.maxLife = 0.25 + fx.nextDouble() * 0.25;
+                d.size = 1 + fx.nextInt(2);
+                droplets.add(d);
+            }
+        }
+        if (p.slamming() && !world.dead) {
+            // Denser while the boost is strong; thins out as it decays.
+            if (p.slamBoost > World.SLAM_SPEED * 0.25 || frame % 2 == 0) {
+                ghosts.add(new double[] {p.pos.x, p.pos.y, GHOST_LIFE});
+            }
+        }
+        if (world.slamBounces != seenSlamBounces) {
+            seenSlamBounces = world.slamBounces;
+            boolean wet = world.slamBounceInWater;
+            double x = world.slamBounceX, y = world.slamBounceY;
+            shocks.add(new double[] {x, y, SHOCK_LIFE, wet ? 1 : 0});
+            int count = wet ? 10 : 20;
+            for (int i = 0; i < count; i++) {
+                double side = fx.nextBoolean() ? 1 : -1;
+                if (wet) {
+                    // Bubbly churn off the pool floor: slow, pale.
+                    addDroplet(x + side * fx.nextDouble() * p.radius, y - 2,
+                            side * (40 + fx.nextDouble() * 120), -(60 + fx.nextDouble() * 140),
+                            0.3 + fx.nextDouble() * 0.2, 2 + fx.nextDouble() * 2);
+                } else {
+                    // Marble chips and void dust thrown out low along the floor.
+                    Droplet d = new Droplet();
+                    d.smoke = i % 2 == 0;
+                    d.x = x + side * fx.nextDouble() * p.radius;
+                    d.y = y - 2;
+                    d.vx = side * (120 + fx.nextDouble() * 260);
+                    d.vy = -(80 + fx.nextDouble() * (d.smoke ? 80 : 320));
+                    d.life = d.maxLife = 0.3 + fx.nextDouble() * 0.3;
+                    d.size = d.smoke ? 1 + fx.nextInt(2) : 2 + fx.nextDouble() * 4;
+                    droplets.add(d);
+                }
+            }
+        }
+        for (Iterator<double[]> it = shocks.iterator(); it.hasNext(); ) {
+            double[] sh = it.next();
+            sh[2] -= dt;
+            if (sh[2] <= 0) it.remove();
         }
     }
 
@@ -444,6 +522,7 @@ public final class GamePanel extends JPanel {
         }
 
         Player p = world.player;
+        drawShocks(c);
         drawGhosts(c, p);
         if (!world.dead) {
             drawPlayer(c, p);
@@ -485,12 +564,14 @@ public final class GamePanel extends JPanel {
                 case AIR -> "AIR (medium)";
             };
             Color hud = new Color(104, 100, 128);
-            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F",
+            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T",
                     12, 22, 9, 2, hud, MARBLE_HI, false);
             String dash = p.dashing() ? "DASHING"
                     : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
+            String slam = p.slamming() ? "SLAMMING"
+                    : p.slamReady && p.slamCooldown == 0 ? "ready" : "spent";
             pixelText(g2, "Medium: " + medium + "   speed=" + (int) world.activeMoveSpeed()
-                    + "   dash: " + dash,
+                    + "   dash: " + dash + "   slam: " + slam,
                     12, 44, 9, 2, hud, MARBLE_HI, false);
         }
     }
@@ -919,6 +1000,29 @@ public final class GamePanel extends JPanel {
         }
     }
 
+    /**
+     * Slam impact: a dotted line spreading out both ways along the floor from
+     * the impact point, with a pale flash at its ends. Fainter in water.
+     */
+    private void drawShocks(Graphics2D g) {
+        for (double[] sh : shocks) {
+            double t = 1 - sh[2] / SHOCK_LIFE;          // 0 fresh -> 1 gone
+            boolean wet = sh[3] != 0;
+            double reach = (wet ? 70 : 140) * Math.sqrt(t) / PX;
+            int a = (int) ((wet ? 140 : 230) * (1 - t));
+            int cx = gx(sh[0]), y = gx(sh[1]) - 1;
+            int span = (int) Math.round(reach);
+            g.setColor(new Color(30, 26, 44, a / 2));
+            for (int dx = 0; dx <= span; dx += 2) {
+                g.fillRect(cx + dx, y, 1, 1);
+                g.fillRect(cx - dx, y, 1, 1);
+            }
+            g.setColor(wet ? new Color(196, 230, 246, a) : new Color(255, 255, 255, a));
+            g.fillRect(cx + span, y - 1, 1, 2);
+            g.fillRect(cx - span, y - 1, 1, 2);
+        }
+    }
+
     /** The player: a small dark orb with a pale rim light — ink on marble. */
     private void drawPlayer(Graphics2D g, Player p) {
         double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX;
@@ -932,6 +1036,18 @@ public final class GamePanel extends JPanel {
             g.setColor(new Color(236, 236, 248));
             int lead = (int) Math.floor(cx - p.facing * 0.5 + p.facing * (rx - 2));
             g.fillRect(lead, (int) Math.floor(cy) - 1, 1, 2);
+            return;
+        }
+        if (p.slamming()) {
+            // Squashed tall along the fall, with a pale leading edge underneath.
+            double k = Math.min(1.0, p.slamBoost / (World.SLAM_SPEED * 0.5));
+            double rx = r - k, ry = r + 1.5 * k;
+            g.setColor(new Color(20, 18, 30));
+            blob(g, cx, cy - 0.5, rx, ry);
+            g.setColor(new Color(46, 42, 64));
+            blob(g, cx, cy - 0.5, rx - 1, ry - 1);
+            g.setColor(new Color(236, 236, 248));
+            g.fillRect((int) Math.floor(cx) - 1, (int) Math.floor(cy - 0.5 + ry - 2), 2, 1);
             return;
         }
         g.setColor(new Color(20, 18, 30));

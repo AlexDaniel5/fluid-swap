@@ -91,6 +91,24 @@ public final class World {
     public static final double DASH_DURATION = 0.16;   // seconds (~150 px)
     public static final double DASH_COOLDOWN = 0.35;   // seconds after a dash ends
 
+    // Ground slam (T): a sudden downward jolt. On activation upward motion is
+    // cancelled and SLAM_SPEED of extra downward speed is stacked on top of the
+    // normal fall; that extra decays exponentially (time constant
+    // SLAM_DECAY_TIME, much shorter in water) so the fall eases back to normal
+    // speed. The slam ends once the extra drops below SLAM_END_SPEED. Hitting
+    // the ground while it's still active bounces the player once: in air, to
+    // 1/3 of a normal jump's height (height ~ v^2, so v = JUMP_SPEED/sqrt(3));
+    // in water, a much weaker push off the pool floor. One slam per airtime
+    // (refilled like the dash), plus a short cooldown. Can't start on the ground,
+    // on a waterfall or mid-dash.
+    public static final double SLAM_SPEED = 1500.0;          // px / s of extra fall speed
+    public static final double SLAM_DECAY_TIME = 0.25;       // s (air): boost *= e^(-dt/tau)
+    public static final double SLAM_WATER_DECAY_TIME = 0.15; // s (water drags it off faster)
+    public static final double SLAM_END_SPEED = 40.0;        // px / s: boost below this ends it
+    public static final double SLAM_BOUNCE_SPEED = JUMP_SPEED / Math.sqrt(3.0); // ~416 px / s
+    public static final double SLAM_WATER_BOUNCE_SPEED = 150.0; // px / s (damped by water drag)
+    public static final double SLAM_COOLDOWN = 0.3;          // seconds after a slam ends
+
     // A descending player lands on a one-way platform if their feet were at
     // most this far below its line on the previous substep (absorbs float error).
     public static final double PLATFORM_LANDING_TOLERANCE = 1.0; // px
@@ -110,9 +128,16 @@ public final class World {
     public boolean climbUp = false;  // up/jump key held (climb a waterfall)
     public boolean climbDown = false; // down key held (descend a waterfall)
     public boolean dashRequested = false; // dash key pressed (one-shot, like a jump)
+    public boolean slamRequested = false; // slam key pressed (one-shot)
 
     // Count of dashes started, so the view can spawn a dash burst when it changes.
     public int dashes = 0;
+    // Slam events for the view: `slams` counts slams started, `slamBounces`
+    // counts ground impacts (with the impact point and whether it was in water).
+    public int slams = 0;
+    public int slamBounces = 0;
+    public double slamBounceX, slamBounceY;
+    public boolean slamBounceInWater;
 
     // Level completion. `finished` latches true the moment the player reaches a
     // finish region and only clears via restart(), so the goal can't be re-triggered. While
@@ -181,8 +206,9 @@ public final class World {
             // so the level can't be disturbed or the goal re-triggered.
             finishElapsed += dt;
             moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = false;
+            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
             player.dashTime = 0;
+            player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
             player.pos.x = finishAnchorX;
             player.pos.y = finishAnchorY;
@@ -196,8 +222,9 @@ public final class World {
             // respawn at the start once the effect has played out.
             deathElapsed += dt;
             moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = false;
+            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
             player.dashTime = 0;
+            player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
             player.pos.x = deathX;
             player.pos.y = deathY;
@@ -214,6 +241,7 @@ public final class World {
         boolean enteredStepInWater = startWater != null;
 
         updateDash(dt);
+        updateSlam(dt);
         if (!player.dashing()) {
             // Ease horizontal velocity toward the intended speed for this medium.
             player.vel.x = steerHorizontal(player.vel.x, moveDir * activeMoveSpeed(), dt);
@@ -265,6 +293,14 @@ public final class World {
         }
         player.vel.y = Math.min(player.vel.y, MAX_FALL_SPEED);
 
+        // While slamming, the decaying boost rides on top of the normal fall for
+        // this move (it is taken back off afterwards, so the medium's own
+        // vertical physics keep running underneath it).
+        boolean slamMove = player.slamming();
+        if (slamMove) {
+            player.vel.y += player.slamBoost;
+        }
+
         // Integrate and collide in small substeps so fast motion can't tunnel.
         player.onGround = false;
         double dx = player.vel.x * dt, dy = player.vel.y * dt;
@@ -280,6 +316,19 @@ public final class World {
         // Re-evaluate region state after moving so it is accurate for rendering.
         player.inWater = overlapsAny(waters);
         player.onWaterfall = overlapsAny(waterfalls);
+
+        if (slamMove) {
+            if (player.onGround) {
+                slamBounce();
+            } else {
+                player.vel.y -= player.slamBoost;
+                double tau = player.inWater ? SLAM_WATER_DECAY_TIME : SLAM_DECAY_TIME;
+                player.slamBoost *= Math.exp(-dt / tau);
+                if (player.slamBoost < SLAM_END_SPEED) {
+                    endSlam();
+                }
+            }
+        }
 
         // Tick the dash down after moving (so its first step moves too); it also
         // ends early if it ran into a wall (its velocity was zeroed).
@@ -333,12 +382,56 @@ public final class World {
             player.dashReady = true;
         }
 
-        if (dashRequested && !player.dashing() && player.dashReady && player.dashCooldown == 0) {
+        if (dashRequested && !player.dashing() && !player.slamming()
+                && player.dashReady && player.dashCooldown == 0) {
             player.dashTime = DASH_DURATION;
             player.dashReady = false;
             dashes++;
         }
         dashRequested = false;
+    }
+
+    /**
+     * Refill/cool down the slam and start one if requested. Only from the air or
+     * water (not standing, clinging to a waterfall, or mid-dash).
+     */
+    private void updateSlam(double dt) {
+        player.slamCooldown = Math.max(0, player.slamCooldown - dt);
+        if (!player.slamming() && (player.onGround || player.inWater || player.onWaterfall)) {
+            player.slamReady = true;
+        }
+        if (slamRequested && !player.slamming() && !player.dashing() && player.slamReady
+                && player.slamCooldown == 0 && !player.onGround && !player.onWaterfall) {
+            player.slamBoost = SLAM_SPEED;
+            player.vel.y = Math.max(0, player.vel.y); // kill any rise: straight down
+            player.slamReady = false;
+            jumpRequested = false;
+            slams++;
+        }
+        slamRequested = false;
+    }
+
+    /**
+     * The slam hit the ground: bounce once off it (weaker in water) and end the
+     * slam. The slam isn't refilled by this touch, so the bounce can't be
+     * slammed again into a second bounce; the dash is, since the ground was
+     * touched.
+     */
+    private void slamBounce() {
+        boolean wet = player.inWater;
+        player.vel.y = -(wet ? SLAM_WATER_BOUNCE_SPEED : SLAM_BOUNCE_SPEED);
+        player.onGround = false;
+        player.dashReady = true;
+        slamBounces++;
+        slamBounceX = player.pos.x;
+        slamBounceY = player.bottom();
+        slamBounceInWater = wet;
+        endSlam();
+    }
+
+    private void endSlam() {
+        player.slamBoost = 0;
+        player.slamCooldown = SLAM_COOLDOWN;
     }
 
     /** Stop dashing: drop to normal top speed for the medium and start the cooldown. */
@@ -351,6 +444,7 @@ public final class World {
 
     private void die(boolean byEnemy) {
         player.dashTime = 0;
+        player.slamBoost = 0;
         dead = true;
         killedByEnemy = byEnemy;
         deathElapsed = 0;
@@ -400,7 +494,7 @@ public final class World {
         finished = false;
         finishElapsed = 0;
         moveDir = 0;
-        jumpRequested = climbUp = climbDown = dashRequested = false;
+        jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
         respawn();
     }
 
@@ -418,6 +512,9 @@ public final class World {
         player.dashTime = 0;
         player.dashCooldown = 0;
         player.dashReady = true;
+        player.slamBoost = 0;
+        player.slamCooldown = 0;
+        player.slamReady = true;
         player.facing = 1;
     }
 

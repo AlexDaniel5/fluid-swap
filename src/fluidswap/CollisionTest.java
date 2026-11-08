@@ -53,6 +53,12 @@ public final class CollisionTest {
         testDashCooldown();
         testDashStoppedByWall();
         testDashRefilledByWater();
+        testSlamJoltsThenEasesToNormal();
+        testSlamBouncesOnceToAThirdJump();
+        testSlamNotFromGround();
+        testSlamThatFadesDoesNotBounce();
+        testOneSlamPerAirtime();
+        testSlamBounceWeakerInWater();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -738,6 +744,105 @@ public final class CollisionTest {
         w.dashRequested = true;
         simulate(w, World.DASH_DURATION + 0.02);
         check("dashing into water refills the dash", p.inWater && p.dashReady);
+    }
+
+    // --- slam -------------------------------------------------------------
+
+    private static void testSlamJoltsThenEasesToNormal() {
+        Player p = new Player(100, 100, 20);
+        World w = airWorld(p);
+        p.vel.y = -500; // rising: the slam cancels it
+        w.slamRequested = true;
+        double dt = 1.0 / 240.0;
+        w.step(dt);
+        double v0 = p.vel.y + p.slamBoost;
+        check("slam starts on request", p.slamming() && w.slams == 1);
+        check("slam jolts straight down at ~SLAM_SPEED (v=" + round(v0) + ")",
+                v0 >= World.SLAM_SPEED * 0.95);
+        double prevBoost = p.slamBoost;
+        w.step(dt);
+        check("the extra speed decays exponentially",
+                Math.abs(p.slamBoost - prevBoost * Math.exp(-dt / World.SLAM_DECAY_TIME)) < 1e-6);
+        while (p.slamming()) w.step(dt);
+        check("slam ends; fall is back to normal gravity (vy=" + round(p.vel.y) + ")",
+                p.vel.y <= World.MAX_FALL_SPEED && p.slamBoost == 0);
+    }
+
+    /** Highest point (min y) reached after the first slam bounce, in a world with a floor. */
+    private static double bounceRise(World w, Player p) {
+        double dt = 1.0 / 240.0;
+        for (int i = 0; i < 2000 && w.slamBounces == 0; i++) w.step(dt);
+        double y0 = p.pos.y, top = y0;
+        for (int i = 0; i < 480; i++) {
+            w.step(dt);
+            top = Math.min(top, p.pos.y);
+        }
+        return y0 - top;
+    }
+
+    private static void testSlamBouncesOnceToAThirdJump() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 3000, 100, Block.Type.SOLID));
+        w.slamRequested = true;
+        double rise = bounceRise(w, p);
+        double jumpHeight = World.JUMP_SPEED * World.JUMP_SPEED / (2 * World.GRAVITY);
+        check("slam into the ground bounces (1 bounce)", w.slamBounces == 1);
+        check("bounce rises ~1/3 of a jump (" + round(jumpHeight / 3) + ", got " + round(rise) + ")",
+                Math.abs(rise - jumpHeight / 3) < 4);
+        simulate(w, 1.0);
+        check("only one bounce: then it lands and stays", w.slamBounces == 1 && p.onGround);
+    }
+
+    private static void testSlamNotFromGround() {
+        Player p = new Player(100, 480, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 3000, 100, Block.Type.SOLID));
+        simulate(w, 0.2);
+        w.slamRequested = true;
+        w.step(1.0 / 240.0);
+        check("no slam while standing on the ground", !p.slamming() && w.slams == 0);
+    }
+
+    private static void testSlamThatFadesDoesNotBounce() {
+        Player p = new Player(100, 100, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 4000, 3000, 100, Block.Type.SOLID)); // a long way down
+        w.slamRequested = true;
+        simulate(w, 4.0);
+        check("a slam that has worn off by landing doesn't bounce",
+                w.slams == 1 && w.slamBounces == 0 && p.onGround);
+    }
+
+    private static void testOneSlamPerAirtime() {
+        Player p = new Player(100, 100, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 4000, 3000, 100, Block.Type.SOLID));
+        w.slamRequested = true;
+        simulate(w, 1.5); // slam worn off, cooldown passed, still falling
+        check("still airborne after the slam wears off", !p.onGround && !p.slamming());
+        w.slamRequested = true;
+        w.step(1.0 / 240.0);
+        check("no second slam before landing", w.slams == 1);
+    }
+
+    private static void testSlamBounceWeakerInWater() {
+        Player dry = new Player(100, 300, 20);
+        World wd = new World(dry);
+        wd.addBlock(new Block(0, 500, 3000, 100, Block.Type.SOLID));
+        wd.slamRequested = true;
+        double dryRise = bounceRise(wd, dry);
+
+        Player wet = new Player(100, 300, 20);
+        World ww = new World(wet);
+        ww.addBlock(new Block(0, 500, 3000, 100, Block.Type.SOLID));
+        ww.addWater(new Water(0, 100, 3000, 400)); // pool down to the floor
+        simulate(ww, 0.02);
+        ww.slamRequested = true;
+        double wetRise = bounceRise(ww, wet);
+        check("slam works underwater and bounces off the pool floor", ww.slamBounces == 1);
+        check("underwater bounce is weaker (" + round(wetRise) + " < " + round(dryRise) + ")",
+                wetRise > 1 && wetRise < dryRise * 0.6);
     }
 
     // --- helpers ---------------------------------------------------------

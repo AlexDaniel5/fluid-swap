@@ -50,7 +50,8 @@ java -cp out fluidswap.CollisionTest   # tests
 ```
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
-climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash.
+climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
+**T** to ground slam.
 
 ## Dash
 
@@ -70,6 +71,31 @@ hits a wall. Afterwards speed drops back to the current medium's top speed.
 The view draws the orb stretched along the dash, leaves fading void-dark
 afterimages behind it, and throws a puff of void smoke where the dash starts.
 The HUD shows whether the dash is `ready`, `spent` or `DASHING`.
+
+## Ground slam
+
+Pressing **T** in mid-air (or underwater) slams the orb straight down. Any
+upward motion is cancelled and `SLAM_SPEED = 1500` px/s of extra downward speed
+is stacked on top of the normal fall. That extra speed decays exponentially
+(`SLAM_DECAY_TIME = 0.25` s, or `SLAM_WATER_DECAY_TIME = 0.15` s in water), so
+the fall jolts and then eases back to normal. The slam ends once the extra
+drops below `SLAM_END_SPEED = 40` px/s.
+
+- **Bounce.** Hitting the ground while the slam is still active bounces you
+  once, to 1/3 of a normal jump's height (`SLAM_BOUNCE_SPEED = JUMP_SPEED/√3`,
+  about 48 px of rise vs. 144 px for a jump). On a pool floor the bounce is a
+  much weaker push (`SLAM_WATER_BOUNCE_SPEED = 150`, about 15 px). A slam that
+  has already worn off by the time you land doesn't bounce.
+- **One bounce only.** The bounce doesn't refill the slam, so you can't chain
+  it into another bounce. It does refill the dash, since you touched the ground.
+- **One slam per airtime**, refilled like the dash, plus a `SLAM_COOLDOWN = 0.3` s.
+  You can't slam while standing, clinging to a waterfall or dashing, and you
+  can't dash mid-slam.
+
+The view squashes the orb tall along the fall and leaves a vertical afterimage
+streak. Impact throws marble chips and void dust (or a gentle water churn) and
+sends a dotted shockwave out along the floor. The HUD shows `ready`, `spent`
+or `SLAMMING`.
 
 ## Layout
 
