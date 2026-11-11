@@ -59,6 +59,13 @@ public final class CollisionTest {
         testSlamThatFadesDoesNotBounce();
         testOneSlamPerAirtime();
         testSlamBounceWeakerInWater();
+        testSlamSmashesCrackedBlock();
+        testCrackedBlockHoldsWithoutSlam();
+        testSlamOnMixedFloorBounces();
+        testSmashedBlockMendedOnRespawn();
+        testEveryLevelValidates();
+        testLevel2IsBeatable();
+        testLevel2NeedsBothDashes();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -843,6 +850,131 @@ public final class CollisionTest {
         check("slam works underwater and bounces off the pool floor", ww.slamBounces == 1);
         check("underwater bounce is weaker (" + round(wetRise) + " < " + round(dryRise) + ")",
                 wetRise > 1 && wetRise < dryRise * 0.6);
+    }
+
+    // --- cracked blocks -----------------------------------------------------
+
+    private static void testSlamSmashesCrackedBlock() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        Block lid = new Block(0, 500, 300, 40, Block.Type.CRACKED);
+        w.addBlock(lid);
+        w.addBlock(new Block(0, 900, 300, 60, Block.Type.SOLID));
+        w.slamRequested = true;
+        for (int i = 0; i < 2000 && w.blocksBroken == 0; i++) w.step(1.0 / 240.0);
+        check("slam smashes a cracked block", w.blocksBroken == 1 && !w.blocks.contains(lid)
+                && w.lastBrokenBlock == lid);
+        check("no bounce off the smashed block", w.slamBounces == 0);
+        simulate(w, 1.0);
+        check("player plunges through to the floor below (y=" + round(p.pos.y) + ")",
+                p.onGround && Math.abs(p.bottom() - 900) < 1);
+    }
+
+    private static void testCrackedBlockHoldsWithoutSlam() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 300, 40, Block.Type.CRACKED));
+        simulate(w, 1.0);
+        check("a cracked block holds a normal landing", p.onGround && w.blocksBroken == 0
+                && Math.abs(p.bottom() - 500) < 1);
+    }
+
+    private static void testSlamOnMixedFloorBounces() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 100, 40, Block.Type.CRACKED));  // under the left half
+        w.addBlock(new Block(100, 500, 200, 40, Block.Type.SOLID));  // under the right half
+        w.slamRequested = true;
+        for (int i = 0; i < 2000 && w.slamBounces == 0; i++) w.step(1.0 / 240.0);
+        check("slam straddling solid + cracked bounces and breaks nothing",
+                w.slamBounces == 1 && w.blocksBroken == 0 && w.blocks.size() == 2);
+    }
+
+    private static void testSmashedBlockMendedOnRespawn() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        Block lid = new Block(0, 500, 300, 40, Block.Type.CRACKED);
+        w.addBlock(lid);
+        w.addHazard(new Hazard(0, 800, 300, 200));
+        w.slamRequested = true;
+        simulate(w, 1.0);
+        check("smashed through into the pit", w.dead && !w.blocks.contains(lid));
+        simulate(w, World.DEATH_DURATION + 0.1);
+        check("respawn mends the smashed block", !w.dead && w.blocks.contains(lid));
+    }
+
+    // --- levels -----------------------------------------------------------
+
+    private static void testEveryLevelValidates() {
+        for (int n = 0; n < Level.COUNT; n++) {
+            java.util.List<String> problems = LevelValidator.validate(Level.build(n));
+            check("level " + (n + 1) + " passes terrain validation " + problems, problems.isEmpty());
+        }
+        World l2 = Level.build(1);
+        check("level 2 has its own size", l2.width == Level.L2_WIDTH && l2.height == Level.L2_HEIGHT);
+    }
+
+    /**
+     * Drive level 2 with a scripted route at the game's 60 Hz tick:
+     * jump + dash the gap, slam the lid, swim under the wall, hop the urchin,
+     * climb the waterfall, then burst out and dash to the flag. Either dash can
+     * be withheld to show the gap is impassable without it.
+     */
+    private static World playLevel2(boolean dashGap, boolean dashFinish) {
+        World w = Level.build(1);
+        Player p = w.player;
+        double dt = 1 / 60.0;
+        int phase = 0;
+        double phaseTime = 0;
+        boolean dashed = false;
+        for (int i = 0; i < 60 * 60 && !w.finished && !w.dead; i++) {
+            phaseTime += dt;
+            int prev = phase;
+            w.moveDir = 0;
+            w.climbUp = w.climbDown = false;
+            switch (phase) {
+                case 0 -> { w.moveDir = 1; if (p.pos.x >= 545 && p.onGround) { w.jumpRequested = true; phase = 1; } }
+                case 1 -> { w.moveDir = 1;
+                            if (dashGap && !dashed && p.vel.y > -60) { w.dashRequested = true; dashed = true; }
+                            if (p.onGround && p.pos.x > 840) phase = 2; }
+                case 2 -> { w.moveDir = 1; if (p.pos.x >= 1170) phase = 3; }
+                case 3 -> { if (p.onGround && Math.abs(p.vel.x) < 1) { w.jumpRequested = true; phase = 4; } }
+                case 4 -> { if (phaseTime > 0.15) { w.slamRequested = true; phase = 5; } }
+                case 5 -> { if (p.inWater && p.pos.y > 1210) phase = 6; }
+                case 6 -> { if (p.pos.y < 1300) w.climbDown = true; else w.moveDir = 1;
+                            if (p.pos.x > 1380) phase = 7; }
+                case 7 -> { w.moveDir = 1; w.climbUp = p.pos.y > 1360; if (p.pos.x > 1860) phase = 8; }
+                case 8 -> { w.moveDir = 1; w.climbUp = true; if (p.onGround && p.pos.x > 1900) phase = 9; }
+                case 9 -> { w.moveDir = 1; if (p.pos.x >= 2010 && p.onGround) { w.jumpRequested = true; phase = 10; } }
+                case 10 -> { w.moveDir = 1; if (p.onGround && p.pos.x > 2140) phase = 11; }
+                case 11 -> { w.moveDir = 1; if (p.pos.x >= 2225 && p.onGround) { w.jumpRequested = true; phase = 12; } }
+                case 12 -> { w.moveDir = 1; if (p.inWater) phase = 13; }
+                case 13 -> { w.moveDir = p.pos.x < 2700 ? 1 : 0; w.climbUp = p.pos.y > 900;
+                             if (p.pos.x >= 2690) phase = 14; }
+                case 14 -> { w.climbUp = true; if (!p.onWaterfall && p.inWater && p.pos.y < 560) phase = 15; }
+                case 15 -> { w.moveDir = 1; if (p.pos.x > 2950) phase = 16; }
+                case 16 -> { w.moveDir = 1; w.climbUp = true;
+                             if (!p.inWater && p.pos.y < 300) { phase = 17; dashed = false; } }
+                case 17 -> { w.moveDir = 1;
+                             if (dashFinish && !dashed && p.vel.y > -100) { w.dashRequested = true; dashed = true; } }
+                default -> { }
+            }
+            if (phase != prev) phaseTime = 0;
+            w.step(dt);
+        }
+        return w;
+    }
+
+    private static void testLevel2IsBeatable() {
+        World w = playLevel2(true, true);
+        check("scripted route completes level 2 (dead=" + w.dead + ", at "
+                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.finished);
+        check("the route smashed the cracked lid", w.blocksBroken == 1);
+    }
+
+    private static void testLevel2NeedsBothDashes() {
+        check("level 2's first gap can't be cleared without a dash", playLevel2(false, true).dead);
+        check("level 2's finish can't be reached without a dash", playLevel2(true, false).dead);
     }
 
     // --- helpers ---------------------------------------------------------

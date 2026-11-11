@@ -31,7 +31,9 @@ public final class GamePanel extends JPanel {
     public static final int VIEW_WIDTH = 1280;
     public static final int VIEW_HEIGHT = 720;
 
-    private final World world;
+    private World world;
+    private int levelIndex; // 0-based, see Level.build(int)
+    private int seenBlocksBroken;
 
     private boolean left, right, jump, down;
     private boolean dashHeld; // F is down (a dash fires once per press, not on key repeat)
@@ -92,8 +94,9 @@ public final class GamePanel extends JPanel {
     private final List<double[]> shocks = new ArrayList<>();
     private int seenSlams, seenSlamBounces;
 
-    public GamePanel(World world) {
-        this.world = world;
+    public GamePanel(int levelIndex) {
+        this.levelIndex = levelIndex;
+        this.world = Level.build(levelIndex);
         setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
         setBackground(new Color(246, 245, 250));
         setFocusable(true);
@@ -161,9 +164,24 @@ public final class GamePanel extends JPanel {
         return world.dead && world.killedByEnemy && world.deathElapsed >= DIED_BUTTON_DELAY;
     }
 
-    /** Restart the level and reset view-only effects back to a fresh start. */
+    /** True on the last level (its victory button returns to level 1). */
+    private boolean lastLevel() {
+        return levelIndex == Level.COUNT - 1;
+    }
+
+    /**
+     * The overlay button: after a win, load the next level (or go back to
+     * level 1 after the last one); after an enemy death, retry this level.
+     */
     private void playAgain() {
-        world.restart();
+        if (world.finished) {
+            levelIndex = lastLevel() ? 0 : levelIndex + 1;
+            world = Level.build(levelIndex);
+            blockSprites.clear();
+        } else {
+            world.restart();
+        }
+        seenBlocksBroken = world.blocksBroken;
         left = right = jump = down = dashHeld = slamHeld = false;
         droplets.clear();
         ghosts.clear();
@@ -295,10 +313,32 @@ public final class GamePanel extends JPanel {
                 }
             }
         }
+        if (world.blocksBroken != seenBlocksBroken) {
+            seenBlocksBroken = world.blocksBroken;
+            smashFx(world.lastBrokenBlock);
+        }
         for (Iterator<double[]> it = shocks.iterator(); it.hasNext(); ) {
             double[] sh = it.next();
             sh[2] -= dt;
             if (sh[2] <= 0) it.remove();
+        }
+    }
+
+    /** A cracked slab bursts: marble chunks rain down across its width, plus dust. */
+    private void smashFx(Block b) {
+        if (b == null) return;
+        shocks.add(new double[] {b.centerX(), b.top(), SHOCK_LIFE, 0});
+        int count = (int) (b.width / 5);
+        for (int i = 0; i < count; i++) {
+            Droplet d = new Droplet();
+            d.smoke = i % 3 == 0;
+            d.x = b.left() + fx.nextDouble() * b.width;
+            d.y = b.top() + fx.nextDouble() * b.height;
+            d.vx = (d.x - b.centerX()) * 1.5 + (fx.nextDouble() - 0.5) * 120;
+            d.vy = d.smoke ? -(20 + fx.nextDouble() * 60) : -(fx.nextDouble() * 220);
+            d.life = d.maxLife = 0.5 + fx.nextDouble() * 0.4;
+            d.size = d.smoke ? 1 + fx.nextInt(2) : 3 + fx.nextDouble() * 5;
+            droplets.add(d);
         }
     }
 
@@ -401,8 +441,8 @@ public final class GamePanel extends JPanel {
         int viewH = getHeight() > 0 ? getHeight() : VIEW_HEIGHT;
         Player p = world.player;
 
-        double targetX = clampCam(p.pos.x - viewW / 2.0, Level.WIDTH, viewW);
-        double targetY = clampCam(p.pos.y - viewH / 2.0, Level.HEIGHT, viewH);
+        double targetX = clampCam(p.pos.x - viewW / 2.0, (int) world.width, viewW);
+        double targetY = clampCam(p.pos.y - viewH / 2.0, (int) world.height, viewH);
 
         if (!camInit) {              // snap on the first frame, then ease
             camX = targetX;
@@ -573,6 +613,8 @@ public final class GamePanel extends JPanel {
             pixelText(g2, "Medium: " + medium + "   speed=" + (int) world.activeMoveSpeed()
                     + "   dash: " + dash + "   slam: " + slam,
                     12, 44, 9, 2, hud, MARBLE_HI, false);
+            pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex),
+                    12, 66, 9, 2, hud, MARBLE_HI, false);
         }
     }
 
@@ -965,6 +1007,24 @@ public final class GamePanel extends JPanel {
         g.fillRect(0, ornate ? 3 : 0, 1, h - (ornate ? 3 : 0));
         g.fillRect(w - 1, ornate ? 3 : 0, 1, h - (ornate ? 3 : 0));
 
+        if (b.type == Block.Type.CRACKED) {
+            // Jagged fractures zig-zagging down from the top, with pale chips
+            // along each crack and a sagging dark underside.
+            for (int cx = 6 + seed % 5; cx < w - 4; cx += 14 + hash(cx, seed) % 8) {
+                int x = cx;
+                for (int y = 0; y < h - 1; y++) {
+                    g.setColor(VOID_EDGE);
+                    g.fillRect(x, y, 1, 1);
+                    g.setColor(MARBLE_HI);
+                    if (x + 1 < w - 1) g.fillRect(x + 1, y, 1, 1);
+                    if (y % 2 == 1) x += (hash(x * 7 + y, seed) % 3) - 1;
+                    x = Math.max(1, Math.min(w - 3, x));
+                }
+            }
+            g.setColor(VOID_EDGE);
+            for (int x = 2; x < w - 2; x += 5) g.fillRect(x, h - 2, 2, 1);
+        }
+
         if (ornate) {
             // Little finials along the top and drop pendants hanging beneath.
             for (int x = 6; x < w - 4; x += 16) {
@@ -1227,7 +1287,8 @@ public final class GamePanel extends JPanel {
 
         int ty = viewH / 2;
         int size = 18, scale = Math.max(3, viewW / 240);
-        pixelText(g2, "LEVEL COMPLETE!", viewW / 2, ty, size, scale,
+        pixelText(g2, lastLevel() ? "ALL LEVELS COMPLETE!" : "LEVEL " + (levelIndex + 1) + " COMPLETE!",
+                viewW / 2, ty, size, scale,
                 withAlpha(new Color(40, 36, 58), (int) (appear * 255)),
                 withAlpha(GOLD, (int) (appear * 255)), true);
 
@@ -1235,7 +1296,7 @@ public final class GamePanel extends JPanel {
         if (btnAppear <= 0) {
             return;
         }
-        drawOverlayButton(g2, "Play Again", viewW, viewH, ty + 40, btnAppear,
+        drawOverlayButton(g2, lastLevel() ? "Play Again" : "Next Level", viewW, viewH, ty + 40, btnAppear,
                 MARBLE_HI, GOLD, new Color(40, 36, 58), OUTLINE, new Color(110, 104, 136));
     }
 

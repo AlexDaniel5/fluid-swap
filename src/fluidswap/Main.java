@@ -7,10 +7,9 @@ import javax.swing.SwingUtilities;
 public final class Main {
     public static void main(String[] args) {
         SwingUtilities.invokeLater(() -> {
-            World world = Level.build();
             JFrame frame = new JFrame("Fluid Swap");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            GamePanel panel = new GamePanel(world);
+            GamePanel panel = new GamePanel(0);
             frame.add(panel);
             frame.pack();
             frame.setLocationRelativeTo(null);

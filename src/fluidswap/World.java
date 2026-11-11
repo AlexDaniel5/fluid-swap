@@ -122,6 +122,23 @@ public final class World {
     public final List<Platform> platforms = new ArrayList<>(); // one-way (land from above)
     public final List<Urchin> urchins = new ArrayList<>();     // enemies (touch = death)
 
+    // World size in px (the camera clamps to it). Defaults to level 1's size.
+    public double width = Level.WIDTH;
+    public double height = Level.HEIGHT;
+
+    // Whether the last move landed on a one-way platform (a slam can't smash
+    // through one). A slam smashes the floor only when every block under the
+    // feet is CRACKED.
+    private boolean onPlatform;
+    // Feet within this distance of a block's top count as standing on it.
+    private static final double SUPPORT_TOLERANCE = 0.5; // px
+    // CRACKED blocks smashed by a slam; put back on respawn/restart so a death
+    // can't leave the level unwinnable or permanently opened.
+    private final List<Block> brokenBlocks = new ArrayList<>();
+    // Break events for the view: count, plus the last block that broke.
+    public int blocksBroken = 0;
+    public Block lastBrokenBlock;
+
     // Input intent, set by the controller each frame.
     public double moveDir = 0;       // -1 left, +1 right, 0 none
     public boolean jumpRequested = false;
@@ -186,6 +203,12 @@ public final class World {
     public void addHazard(Hazard h) { hazards.add(h); }
     public void addPlatform(Platform pf) { platforms.add(pf); }
     public void addUrchin(Urchin u) { urchins.add(u); }
+
+    /** Set the world's size (px) for camera clamping. */
+    public void setSize(double width, double height) {
+        this.width = width;
+        this.height = height;
+    }
 
     /**
      * The active horizontal speed given the character's current medium. A
@@ -303,6 +326,7 @@ public final class World {
 
         // Integrate and collide in small substeps so fast motion can't tunnel.
         player.onGround = false;
+        onPlatform = false;
         double dx = player.vel.x * dt, dy = player.vel.y * dt;
         double maxStep = Math.max(1e-6, player.radius * MAX_SUBSTEP_FRACTION);
         int substeps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / maxStep));
@@ -318,6 +342,12 @@ public final class World {
         player.onWaterfall = overlapsAny(waterfalls);
 
         if (slamMove) {
+            if (player.onGround && smashCrackedFloor()) {
+                // Smashed through: keep the slam going so the plunge continues.
+                // (The landing zeroed vel.y; restore the boost so taking it back
+                // off below leaves the base fall at zero, not upward.)
+                player.vel.y = player.slamBoost;
+            }
             if (player.onGround) {
                 slamBounce();
             } else {
@@ -429,6 +459,37 @@ public final class World {
         endSlam();
     }
 
+    /**
+     * If the slam landed only on CRACKED blocks, smash them away and drop the
+     * player off the ground. Anything solid or a one-way platform underfoot
+     * means the floor holds (and the slam bounces as usual).
+     */
+    private boolean smashCrackedFloor() {
+        if (onPlatform) {
+            return false;
+        }
+        List<Block> support = new ArrayList<>();
+        for (Block b : blocks) {
+            boolean under = b.right() > player.left() && b.left() < player.right()
+                    && Math.abs(b.top() - player.bottom()) <= SUPPORT_TOLERANCE;
+            if (under) {
+                if (b.type != Block.Type.CRACKED) return false;
+                support.add(b);
+            }
+        }
+        if (support.isEmpty()) {
+            return false;
+        }
+        for (Block b : support) {
+            blocks.remove(b);
+            brokenBlocks.add(b);
+            blocksBroken++;
+            lastBrokenBlock = b;
+        }
+        player.onGround = false;
+        return true;
+    }
+
     private void endSlam() {
         player.slamBoost = 0;
         player.slamCooldown = SLAM_COOLDOWN;
@@ -503,6 +564,8 @@ public final class World {
         dead = false;
         killedByEnemy = false;
         deathElapsed = 0;
+        blocks.addAll(brokenBlocks); // mend any floors smashed this life
+        brokenBlocks.clear();
         player.pos.x = spawnX;
         player.pos.y = spawnY;
         player.vel.x = player.vel.y = 0;
@@ -557,6 +620,7 @@ public final class World {
                 player.pos.y = pf.top() - player.radius;
                 player.vel.y = 0;
                 player.onGround = true;
+                onPlatform = true;
             }
         }
     }

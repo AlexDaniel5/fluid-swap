@@ -8,6 +8,9 @@ Terrain blocks come in two visual flavors (collision is identical AABB for all):
 - `SOLID` — plain marble brickwork (the boundary walls)
 - `GRASS` — ornate marble ledge: gilded capstone, finials and hanging pendants
   (the main platform terrain; the enum name predates the art style)
+- `CRACKED` — fractured marble. Solid to walk on, but a **ground slam** that
+  lands only on cracked blocks smashes them and you keep falling (see
+  *Cracked blocks* below)
 
 The map also has **water** regions (non-solid). Movement speed depends on the
 medium the character is in:
@@ -24,7 +27,11 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-The demo level is a short, water-forward course (2800×1700) — bigger than the
+There are two levels. Finishing one shows a **Next Level** button; after the
+last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
+level 1. The HUD shows the current level's name.
+
+**Level 1, "The Floating Pools"**, is a short, water-forward course (2800×1700) — bigger than the
 window, so a **camera** follows the character (clamped at the world edges). You
 spawn inside a **floating square of water** that rests on a **one-way platform**
 (a thin line you can swim up through but not sink down through). Burst up and
@@ -33,6 +40,27 @@ third square with a **grass block**, then make one last jump out to the dry
 **finish** platform (set off to the right) with its flag pole. Everything below
 the squares is a bottomless **pit** — fall in and you die and respawn in the
 spawn square.
+
+**Level 2, "The Sunken Stair"** (3600×1800), is a dry-land course that
+makes the dash and the slam mandatory:
+
+1. **Dash gap.** You spawn on a ledge facing a 280 px gap. A plain jump
+   carries about 190 px, so you have to jump and then dash.
+2. **Cracked lid.** A `CRACKED` slab covers a shaft. Beyond it, a wall rises
+   440 px above the slab, far higher than a 144 px jump. Jump, then slam (T)
+   to smash through into the flooded cistern below.
+3. **Cistern.** The wall stops 240 px above the cistern floor, so you swim
+   under it. Two urchins sit on the floor, so stay high.
+4. **Urchin ledge.** Burst out of the water onto a ledge and hop the urchin
+   in its middle.
+5. **The climb.** Leap into a floating pool and ride its waterfall up to a
+   second pool.
+6. **Finish.** Burst out of the top pool and dash across a 320 px gap to the
+   flag.
+
+`CollisionTest` plays level 2 with a scripted route, so a layout change that
+breaks it fails the tests. It also checks that withholding either dash drops
+you into the pit.
 
 ## Run
 
@@ -110,7 +138,7 @@ or `SLAMMING`.
 | `Hazard.java` | a non-solid lethal trigger region (the pit) |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
-| `Level.java` | the demo level layout |
+| `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
 | `GamePanel.java` / `Main.java` | Swing window, game loop, rendering |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 
@@ -125,6 +153,17 @@ dims the screen with a brief **"LEVEL COMPLETE!"** title.
 `Finish` follows the same non-solid trigger-region pattern as `Water` and
 `Waterfall`, checked after movement — exactly the slot the engine reserved for
 "glowing areas."
+
+## Cracked blocks
+
+A slam that touches down while still active checks every block directly under
+the player's feet. If they are all `CRACKED` (and you didn't land on a one-way
+platform), they are removed and the slam carries on, so you plunge through.
+If any of them is solid, the floor holds and you get the normal bounce. A
+normal landing never breaks them. Smashed blocks are put back on respawn or
+restart, so dying can't leave a level permanently open or stuck. The view
+draws jagged fractures on the slab and bursts it into marble chunks and dust
+when it breaks.
 
 ## One-way platforms
 
