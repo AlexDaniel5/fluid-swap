@@ -64,8 +64,12 @@ public final class CollisionTest {
         testSlamOnMixedFloorBounces();
         testSmashedBlockMendedOnRespawn();
         testEveryLevelValidates();
+        testCurrentCarriesSwimmer();
+        testGeyserLaunchesHigherThanBurst();
         testLevel2IsBeatable();
-        testLevel2NeedsBothDashes();
+        testLevel2BackflowNeedsDash();
+        testLevel3IsBeatable();
+        testLevel3NeedsBothDashes();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -912,16 +916,18 @@ public final class CollisionTest {
         }
         World l2 = Level.build(1);
         check("level 2 has its own size", l2.width == Level.L2_WIDTH && l2.height == Level.L2_HEIGHT);
+        World l3 = Level.build(2);
+        check("level 3 has its own size", l3.width == Level.L3_WIDTH && l3.height == Level.L3_HEIGHT);
     }
 
     /**
-     * Drive level 2 with a scripted route at the game's 60 Hz tick:
+     * Drive level 3 with a scripted route at the game's 60 Hz tick:
      * jump + dash the gap, slam the lid, swim under the wall, hop the urchin,
      * climb the waterfall, then burst out and dash to the flag. Either dash can
      * be withheld to show the gap is impassable without it.
      */
-    private static World playLevel2(boolean dashGap, boolean dashFinish) {
-        World w = Level.build(1);
+    private static World playLevel3(boolean dashGap, boolean dashFinish) {
+        World w = Level.build(2);
         Player p = w.player;
         double dt = 1 / 60.0;
         int phase = 0;
@@ -965,16 +971,109 @@ public final class CollisionTest {
         return w;
     }
 
+    /**
+     * Drive level 2 (The Undertow) at the game's 60 Hz tick: drift through the
+     * rapids changing depth around the baffles, ride the geyser up to the
+     * ledge, dash upstream through the backflow, then burst out to the flag.
+     * With {@code dash} false the backflow must be swum against unaided.
+     */
+    private static World playLevel2(boolean dash, double seconds) {
+        World w = Level.build(1);
+        Player p = w.player;
+        double dt = 1 / 60.0;
+        double far = 0; // furthest x reached, so backing off doesn't undo progress
+        for (int i = 0; i < seconds * 60 && !w.finished && !w.dead; i++) {
+            w.moveDir = 0;
+            w.climbUp = w.climbDown = false;
+            double y = p.pos.y;
+            far = Math.max(far, p.pos.x);
+            double x = far;
+            if (!p.inWater && x < 1800 && p.pos.y < 760) {
+                w.moveDir = 1;                                   // walk off into the rapids
+            } else if (x < 1800) {
+                // Rapids: drift with the current, changing depth around the baffles.
+                double want = x < 940 ? 990 : x < 1320 ? 800 : 990;
+                if (Math.abs(y - want) > 20) {
+                    w.climbUp = y > want;
+                    w.climbDown = y < want;
+                }
+            } else if (x < 2260 || !p.inWater && x < 3300) {
+                w.moveDir = 1;                                   // geyser, then the ledge
+                w.climbUp = p.inWater;
+            } else if (x < 3320) {
+                // Backflow: line up with the next gap, then dash upstream.
+                double want = x < 2840 ? 470 : x < 3090 ? 575 : 470;
+                w.moveDir = 1;
+                if (Math.abs(y - want) > 12) {
+                    w.climbUp = y > want;
+                    w.climbDown = y < want;
+                } else if (dash) {
+                    w.dashRequested = true;
+                }
+            } else {
+                w.moveDir = 1;                                   // exit pool: out to the flag
+                w.climbUp = true;
+            }
+            w.step(dt);
+        }
+        return w;
+    }
+
     private static void testLevel2IsBeatable() {
-        World w = playLevel2(true, true);
+        World w = playLevel2(true, 60);
         check("scripted route completes level 2 (dead=" + w.dead + ", at "
+                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.finished);
+    }
+
+    private static void testLevel2BackflowNeedsDash() {
+        World w = playLevel2(false, 60);
+        check("level 2's backflow can't be swum without dashing (at "
+                + round(w.player.pos.x) + ")", !w.finished && !w.dead && w.player.pos.x < 2600);
+    }
+
+    private static void testCurrentCarriesSwimmer() {
+        // An idle swimmer in a current is carried along at the flow speed;
+        // swimming against a current stronger than WATER_SPEED loses ground.
+        Player p = new Player(500, 500, 20);
+        World w = new World(p);
+        w.addWater(new Water(-5000, 0, 10000, 2000, 200, 0));
+        simulate(w, 1.0);
+        check("idle swimmer drifts with the current (vx=" + round(p.vel.x) + ")",
+                Math.abs(p.vel.x - 200) < 1);
+
+        Player q = new Player(500, 500, 20);
+        World v = new World(q);
+        v.addWater(new Water(-5000, 0, 10000, 2000, -(World.WATER_SPEED + 100), 0));
+        double x0 = q.pos.x;
+        for (double t = 0; t < 1.0; t += 1 / 240.0) { v.moveDir = 1; v.step(1 / 240.0); }
+        check("swimming into a too-strong current is pushed back", q.pos.x < x0);
+    }
+
+    private static void testGeyserLaunchesHigherThanBurst() {
+        // Holding up in an upwelling column exits faster than the normal burst.
+        Player p = new Player(100, 1950, 20);
+        World w = new World(p);
+        w.addWater(new Water(-1000, 1000, 4000, 1000, 0, Level.GEYSER_FLOW));
+        double peakUp = 0;
+        for (int i = 0; i < 240 * 3; i++) {
+            w.climbUp = true;
+            w.step(1 / 240.0);
+            if (!p.inWater) peakUp = Math.min(peakUp, p.vel.y);
+        }
+        check("geyser exit outpaces the surface burst (up=" + round(-peakUp) + ")",
+                -peakUp > World.WATER_EXIT_JUMP_SPEED + 100);
+    }
+
+    private static void testLevel3IsBeatable() {
+        World w = playLevel3(true, true);
+        check("scripted route completes level 3 (dead=" + w.dead + ", at "
                 + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.finished);
         check("the route smashed the cracked lid", w.blocksBroken == 1);
     }
 
-    private static void testLevel2NeedsBothDashes() {
-        check("level 2's first gap can't be cleared without a dash", playLevel2(false, true).dead);
-        check("level 2's finish can't be reached without a dash", playLevel2(true, false).dead);
+    private static void testLevel3NeedsBothDashes() {
+        check("level 3's first gap can't be cleared without a dash", playLevel3(false, true).dead);
+        check("level 3's finish can't be reached without a dash", playLevel3(true, false).dead);
     }
 
     // --- helpers ---------------------------------------------------------

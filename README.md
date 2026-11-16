@@ -27,7 +27,7 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-There are two levels. Finishing one shows a **Next Level** button; after the
+There are three levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
@@ -41,7 +41,26 @@ third square with a **grass block**, then make one last jump out to the dry
 the squares is a bottomless **pit** — fall in and you die and respawn in the
 spawn square.
 
-**Level 2, "The Sunken Stair"** (3600×1800), is a dry-land course that
+**Level 2, "The Undertow"** (4000×1800), is a water course built on
+**currents**: pools that flow (see *Currents* below).
+
+1. **Rapids.** Drop off the spawn ledge into an enclosed tunnel whose current
+   (`RAPIDS_FLOW = 240`, rightward) sweeps you along. Weave under, over, then
+   under three marble baffles. An urchin clings to the roof just past the
+   first and another sits on the floor just past the second, so time your
+   depth changes.
+2. **Geyser.** The rapids empty into a column of upwelling water
+   (`GEYSER_FLOW = -600`). Hold up and it flings you out well past a normal
+   surface burst, onto a ledge 200 px above the surface that a ~170 px burst
+   can't reach.
+3. **Backflow.** A second tunnel flows against you (`BACKFLOW_FLOW = -520`),
+   faster than you can swim (`WATER_SPEED = 420`), so swimming alone loses
+   ground. Dash upstream (the dash ignores the current and refills in water),
+   lining up over, under, then over three baffles between dashes.
+4. **Finish.** Surface in the still pool at the end and burst out onto the
+   flag platform.
+
+**Level 3, "The Sunken Stair"** (3600×1800), is a dry-land course that
 makes the dash and the slam mandatory:
 
 1. **Dash gap.** You spawn on a ledge facing a 280 px gap. A plain jump
@@ -58,9 +77,9 @@ makes the dash and the slam mandatory:
 6. **Finish.** Burst out of the top pool and dash across a 320 px gap to the
    flag.
 
-`CollisionTest` plays level 2 with a scripted route, so a layout change that
-breaks it fails the tests. It also checks that withholding either dash drops
-you into the pit.
+`CollisionTest` plays levels 2 and 3 with scripted routes. For level 2 it
+also checks that the backflow can't be passed without dashing. For level 3, a layout change that
+breaks it fails the tests, and withholding either dash drops you into the pit.
 
 ## Run
 
@@ -125,13 +144,26 @@ streak. Impact throws marble chips and void dust (or a gentle water churn) and
 sends a dotted shockwave out along the floor. The HUD shows `ready`, `spent`
 or `SLAMMING`.
 
+## Currents
+
+A `Water` pool can carry a flow velocity (`flowX`, `flowY` in px/s; still
+water is 0, 0). While swimming, every target is measured relative to the
+moving water. Horizontal is `moveDir × WATER_SPEED + flowX`, so idling drifts
+you at the flow speed. Swim-up and dive targets are shifted by `flowY`, and
+idle drag pulls you toward the flow instead of toward rest. Only the pool you
+mostly overlap counts. Waterfalls and dashes ignore currents. Leaving the
+surface while holding up keeps whichever is faster, your current rise or the
+normal exit burst, which is how a geyser launches you. The view draws flowing
+pools with streaks that scroll along the current, each with a bright head
+pointing downstream.
+
 ## Layout
 
 | File | Role |
 |------|------|
 | `Player.java` | the character: circle sprite + box hitbox + physics state |
 | `Block.java` | a box of terrain (with a visual `Type`) |
-| `Water.java` | a non-solid water region |
+| `Water.java` | a non-solid water region, optionally with a current |
 | `Waterfall.java` | a non-solid vertical column you cling to and climb slowly |
 | `Platform.java` | a one-way platform (swim up through, land on top) |
 | `Finish.java` | a non-solid goal trigger region (the flag) |

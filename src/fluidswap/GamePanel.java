@@ -827,6 +827,7 @@ public final class GamePanel extends JPanel {
             g.setColor(new Color(255, 255, 255, Math.max(10, a)));
             g.fillRect(gxp, gy, 3 + h % 3, 1);
         }
+        if (w.hasCurrent()) drawCurrent(g, w, x0, y0, ww, hh);
 
         // Surface: bright line with little travelling wave crests.
         g.setColor(new Color(226, 244, 252, 200));
@@ -835,6 +836,40 @@ public final class GamePanel extends JPanel {
         for (int x = x0; x < x1; x++) {
             double wv = Math.sin((x + frame * 0.12) * 0.45) + Math.sin((x - frame * 0.07) * 0.21);
             g.fillRect(x, wv > 1.1 ? y0 - 1 : y0, 1, 1);
+        }
+    }
+
+    /**
+     * Flow lines for a pool with a current: pale streaks laid along the flow
+     * that scroll with it, faster for a stronger current, each with a bright
+     * head on its downstream end so the direction reads at a glance.
+     */
+    private void drawCurrent(Graphics2D g, Water w, int x0, int y0, int ww, int hh) {
+        double speed = Math.hypot(w.flowX, w.flowY);
+        double ux = w.flowX / speed, uy = w.flowY / speed;
+        boolean horizontal = Math.abs(ux) >= Math.abs(uy);
+        int along = horizontal ? ww : hh;   // extent along the flow
+        int across = horizontal ? hh : ww;  // extent across it
+        int count = Math.max(6, ww * hh / 260);
+        double pxPerFrame = speed / PX / 60.0;
+        for (int i = 0; i < count; i++) {
+            int h = hash(i + 101, x0 * 13 + y0 * 7);
+            int len = 5 + h % 6;
+            int span = along + len;
+            int lane = 2 + (h >>> 4) % Math.max(1, across - 4);
+            double rate = pxPerFrame * (0.8 + ((h >>> 9) % 5) * 0.1);
+            int pos = (int) (((h >>> 12) + frame * rate) % span);
+            int a = 70 + (h >>> 7) % 80;
+            for (int k = 0; k < len; k++) {
+                int t = pos - k;                       // tail trails behind the head
+                if (t < 0 || t >= along) continue;
+                int d = (horizontal ? ux : uy) > 0 ? t : along - 1 - t;
+                int px = horizontal ? x0 + d : x0 + lane;
+                int py = horizontal ? y0 + lane : y0 + d;
+                int alpha = k == 0 ? 230 : a * (len - k) / len;
+                g.setColor(new Color(255, 255, 255, alpha));
+                g.fillRect(px, py, 1, 1);
+            }
         }
     }
 

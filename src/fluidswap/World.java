@@ -263,11 +263,20 @@ public final class World {
         Water startWater = deepestWater();
         boolean enteredStepInWater = startWater != null;
 
+        // A current shifts what "swimming" means: every swim target (and the
+        // idle drift) is measured relative to the moving water. Only the pool
+        // the player is mostly in counts, and only while actually swimming.
+        double flowX = 0, flowY = 0;
+        if (startWater != null && player.inWater && !player.onWaterfall) {
+            flowX = startWater.flowX;
+            flowY = startWater.flowY;
+        }
+
         updateDash(dt);
         updateSlam(dt);
         if (!player.dashing()) {
             // Ease horizontal velocity toward the intended speed for this medium.
-            player.vel.x = steerHorizontal(player.vel.x, moveDir * activeMoveSpeed(), dt);
+            player.vel.x = steerHorizontal(player.vel.x, moveDir * activeMoveSpeed() + flowX, dt);
         }
 
         Player.Medium medium = player.medium();
@@ -296,13 +305,14 @@ public final class World {
             // (ascend -> dive) is a gradual turn that takes longer the faster
             // you were going — no sudden snap. With no input the body sinks
             // gently under reduced, damped gravity.
+            // A vertical current offsets all of it (drag pulls toward the flow).
             if (climbUp && !climbDown) {
-                player.vel.y = approach(player.vel.y, -WATER_SWIM_UP_SPEED, WATER_SWIM_ACCEL * dt);
+                player.vel.y = approach(player.vel.y, -WATER_SWIM_UP_SPEED + flowY, WATER_SWIM_ACCEL * dt);
             } else if (climbDown && !climbUp) {
-                player.vel.y = approach(player.vel.y, WATER_SWIM_DOWN_SPEED, WATER_SWIM_ACCEL * dt);
+                player.vel.y = approach(player.vel.y, WATER_SWIM_DOWN_SPEED + flowY, WATER_SWIM_ACCEL * dt);
             } else {
                 player.vel.y += GRAVITY * WATER_GRAVITY_SCALE * dt;
-                player.vel.y *= Math.max(0, 1.0 - WATER_DRAG * dt);
+                player.vel.y += (flowY - player.vel.y) * Math.min(1.0, WATER_DRAG * dt);
             }
             jumpRequested = false;
         } else {
@@ -371,10 +381,11 @@ public final class World {
 
         // If this step carried the character up and out through the surface
         // while jump was held, launch them with a strong exit burst. (Not when
-        // dashing out sideways — the dash stays a straight line.)
+        // dashing out sideways — the dash stays a straight line.) A geyser can
+        // already have you rising faster than the burst; that speed is kept.
         if (enteredStepInWater && !player.inWater && !player.onWaterfall && climbUp
                 && !player.dashing()) {
-            player.vel.y = -WATER_EXIT_JUMP_SPEED;
+            player.vel.y = Math.min(player.vel.y, -WATER_EXIT_JUMP_SPEED);
             player.onGround = false;
         }
 

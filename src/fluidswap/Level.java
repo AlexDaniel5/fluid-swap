@@ -12,7 +12,12 @@ package fluidswap;
  * right) with its flag pole. Everything below the squares is a bottomless pit —
  * fall in and you die and respawn back in the spawn square.
  *
- * <p><b>Level 2 — "The Sunken Stair"</b>: a dry-land course that makes the
+ * <p><b>Level 2 — "The Undertow"</b>: a water course built on <b>currents</b>.
+ * Ride a rapids tunnel through an urchin slalom, let a geyser fling you up to
+ * a ledge no swim could reach, then dash upstream through a backflow tunnel
+ * stronger than you can swim against, to the flag.
+ *
+ * <p><b>Level 3 — "The Sunken Stair"</b>: a dry-land course that makes the
  * dash and the slam mandatory. Dash across a gap too wide to jump, slam
  * through a cracked marble lid into a flooded cistern, swim under a wall
  * past urchins on the floor, hop an urchin, then climb a waterfall between two
@@ -35,9 +40,9 @@ public final class Level {
     public static final double FINISH_SINK = 10;
 
     /** Number of levels in the game. */
-    public static final int COUNT = 2;
+    public static final int COUNT = 3;
 
-    private static final String[] NAMES = {"The Floating Pools", "The Sunken Stair"};
+    private static final String[] NAMES = {"The Floating Pools", "The Undertow", "The Sunken Stair"};
 
     /** Display name of level {@code n} (0-based). */
     public static String name(int n) {
@@ -48,7 +53,8 @@ public final class Level {
     public static World build(int n) {
         return switch (n) {
             case 0 -> build();
-            case 1 -> buildSunkenStair();
+            case 1 -> buildUndertow();
+            case 2 -> buildSunkenStair();
             default -> throw new IllegalArgumentException("no level " + n);
         };
     }
@@ -93,11 +99,92 @@ public final class Level {
         return world;
     }
 
-    public static final int L2_WIDTH = 3600;
+    public static final int L2_WIDTH = 4000;
     public static final int L2_HEIGHT = 1800;
+
+    // The Undertow's currents (px/s). The backflow is stronger than
+    // World.WATER_SPEED, so swimming alone loses ground: you must dash.
+    public static final double RAPIDS_FLOW = 240;
+    public static final double GEYSER_FLOW = -600;
+    public static final double BACKFLOW_FLOW = -520;
 
     /**
      * Level 2, left to right:
+     * <ol>
+     *   <li><b>Rapids.</b> Drop off the spawn ledge into an enclosed tunnel
+     *       whose current sweeps you right. Weave under, over, then under the
+     *       marble baffles; an urchin hangs just past the first and another
+     *       sits just past the second, so change depth at the right moment.</li>
+     *   <li><b>Geyser.</b> The rapids empty into a tall column of upwelling
+     *       water. Hold up and it flings you out far higher than a normal
+     *       surface burst, onto the ledge above.</li>
+     *   <li><b>Backflow.</b> A second tunnel whose current runs against you
+     *       faster than you can swim. Dash upstream (the dash ignores the
+     *       current and refills in water), weaving over, under, then over
+     *       three baffles between dashes.</li>
+     *   <li><b>Finish.</b> Surface in the still pool at the end and burst out
+     *       onto the flag platform.</li>
+     * </ol>
+     */
+    private static World buildUndertow() {
+        double W = L2_WIDTH, H = L2_HEIGHT;
+        Block spawnLedge = new Block(100, 700, 300, 48, Block.Type.GRASS);      // x[100..400]
+        World world = new World(standingOn(spawnLedge, 220));
+        world.setSize(W, H);
+        world.addBlock(spawnLedge);
+
+        world.addBlock(new Block(-40, 0, 40, H, Block.Type.SOLID));
+        world.addBlock(new Block(W, 0, 40, H, Block.Type.SOLID));
+        world.addHazard(new Hazard(0, 1600, W, H - 1600));
+
+        // 1. Rapids: water x[400..1800] y[760..1040], open to the sky only over
+        // x[400..560] where you drop in. The tall geyser wall at its far end
+        // stops anyone who jumps onto the tunnel roof from skipping it.
+        world.addWater(new Water(400, 760, 1400, 280, RAPIDS_FLOW, 0));
+        world.addBlock(new Block(360, 748, 40, 292, Block.Type.SOLID));        // left wall (under the ledge)
+        world.addBlock(new Block(360, 1040, 1640, 60, Block.Type.SOLID));      // floor x[360..2000]
+        world.addBlock(new Block(560, 720, 1200, 40, Block.Type.GRASS));       // roof x[560..1760]
+        world.addBlock(new Block(760, 760, 60, 150, Block.Type.SOLID));        // baffle: hangs, pass under
+        world.addBlock(new Block(1120, 890, 60, 150, Block.Type.SOLID));       // baffle: rises, pass over
+        world.addBlock(new Block(1480, 760, 60, 150, Block.Type.SOLID));       // baffle: hangs, pass under
+        world.addUrchin(new Urchin(900, 760 + 18, 18, 14));                    // clings to the roof
+        world.addUrchin(new Urchin(1260, 1040 - 18, 18, 14));                  // sits on the floor
+
+        // 2. Geyser: a column x[1800..1960] y[540..1040] welling upward. The
+        // ledge sits 200 px above its surface: a normal burst rises ~170 px,
+        // so only the geyser's launch gets you up there.
+        world.addWater(new Water(1800, 540, 160, 500, 0, GEYSER_FLOW));
+        world.addBlock(new Block(1760, 0, 40, 760, Block.Type.SOLID));         // left wall, full height
+        world.addBlock(new Block(1960, 380, 40, 660, Block.Type.SOLID));       // right wall
+        world.addBlock(new Block(1960, 340, 300, 40, Block.Type.GRASS));       // ledge x[1960..2260]
+
+        // 3. Backflow: water x[2260..3300] y[420..620] flowing left, open to
+        // the sky only over x[2260..2400]. Its roof is walled off at the start.
+        world.addWater(new Water(2260, 420, 1040, 200, BACKFLOW_FLOW, 0));
+        world.addBlock(new Block(2220, 380, 40, 240, Block.Type.SOLID));       // left wall (under the ledge)
+        world.addBlock(new Block(2220, 620, 1420, 40, Block.Type.SOLID));      // floor x[2220..3640]
+        world.addBlock(new Block(2400, 380, 900, 40, Block.Type.GRASS));       // roof x[2400..3300]
+        world.addBlock(new Block(2400, 0, 40, 380, Block.Type.SOLID));         // wall on the roof's start
+        world.addBlock(new Block(2600, 520, 60, 100, Block.Type.SOLID));       // baffle: rises, pass over
+        world.addBlock(new Block(2900, 420, 60, 100, Block.Type.SOLID));       // baffle: hangs, pass under
+        world.addBlock(new Block(3150, 520, 60, 100, Block.Type.SOLID));       // baffle: rises, pass over
+
+        // 4. The still exit pool x[3300..3600] y[300..620], and the flag above it.
+        world.addWater(new Water(3300, 300, 300, 320));
+        world.addBlock(new Block(3260, 260, 40, 120, Block.Type.SOLID));       // pool's left lip
+        world.addBlock(new Block(3600, 300, 40, 320, Block.Type.SOLID));       // pool's right wall
+        Block finishPlatform = new Block(3600, 260, 300, 40, Block.Type.GRASS); // x[3600..3900]
+        world.addBlock(finishPlatform);
+        world.addFinish(finishOn(finishPlatform, 80, 160, 110));
+
+        return world;
+    }
+
+    public static final int L3_WIDTH = 3600;
+    public static final int L3_HEIGHT = 1800;
+
+    /**
+     * Level 3, left to right:
      * <ol>
      *   <li><b>Dash gap.</b> Spawn on a dry ledge. A 280 px gap: a plain jump
      *       carries ~190 px, so you need jump + dash.</li>
@@ -119,12 +206,12 @@ public final class Level {
         // 1. Spawn ledge and the dash gap.
         Block spawnLedge = new Block(160, 1000, 400, 48, Block.Type.GRASS);   // x[160..560]
         World world = new World(standingOn(spawnLedge, 280));
-        world.setSize(L2_WIDTH, L2_HEIGHT);
+        world.setSize(L3_WIDTH, L3_HEIGHT);
         world.addBlock(spawnLedge);
 
-        world.addBlock(new Block(-40, 0, 40, L2_HEIGHT, Block.Type.SOLID));
-        world.addBlock(new Block(L2_WIDTH, 0, 40, L2_HEIGHT, Block.Type.SOLID));
-        world.addHazard(new Hazard(0, 1600, L2_WIDTH, L2_HEIGHT - 1600));
+        world.addBlock(new Block(-40, 0, 40, L3_HEIGHT, Block.Type.SOLID));
+        world.addBlock(new Block(L3_WIDTH, 0, 40, L3_HEIGHT, Block.Type.SOLID));
+        world.addHazard(new Hazard(0, 1600, L3_WIDTH, L3_HEIGHT - 1600));
 
         Block landing = new Block(840, 1000, 240, 48, Block.Type.GRASS);      // x[840..1080]
         world.addBlock(landing);
