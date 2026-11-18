@@ -86,13 +86,17 @@ breaks it fails the tests, and withholding either dash drops you into the pit.
 ```bash
 ./run.sh          # build + launch the game window
 ./run.sh test     # build + run the headless collision tests
+./debug.sh        # build + launch with hitboxes drawn (H toggles the overlay)
 ```
+
+Debug mode draws every hitbox as a green outline while you play: blocks,
+platforms, water, waterfalls, hazards, the finish, urchins and the player.
 
 Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main            # game
+java -cp out fluidswap.Main            # game (add --debug for hitboxes)
 java -cp out fluidswap.CollisionTest   # tests
 ```
 

@@ -94,7 +94,18 @@ public final class GamePanel extends JPanel {
     private final List<double[]> shocks = new ArrayList<>();
     private int seenSlams, seenSlamBounces;
 
+    // Debug mode (./debug.sh): outline every hitbox and trigger region. Only
+    // available when launched with --debug; H toggles the overlay there.
+    private final boolean debug;
+    private boolean showHitboxes;
+
     public GamePanel(int levelIndex) {
+        this(levelIndex, false);
+    }
+
+    public GamePanel(int levelIndex, boolean debug) {
+        this.debug = debug;
+        this.showHitboxes = debug;
         this.levelIndex = levelIndex;
         this.world = Level.build(levelIndex);
         setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
@@ -106,6 +117,10 @@ public final class GamePanel extends JPanel {
                 int c = e.getKeyCode();
                 if ((c == KeyEvent.VK_ENTER || c == KeyEvent.VK_R) && buttonReady()) {
                     playAgain();
+                    return;
+                }
+                if (debug && c == KeyEvent.VK_H) {
+                    showHitboxes = !showHitboxes;
                     return;
                 }
                 setKey(c, true);
@@ -579,6 +594,10 @@ public final class GamePanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
         g2.drawImage(canvas, 0, 0, lw * PX, lh * PX, null);
 
+        if (showHitboxes) {
+            drawHitboxes(g2, camGX * PX, camGY * PX, viewW, viewH);
+        }
+
         // HUD and overlays (screen space, but still drawn on the pixel grid).
         if (world.finished) {
             drawVictoryOverlay(g2, viewW, viewH);
@@ -616,6 +635,53 @@ public final class GamePanel extends JPanel {
             pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex),
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
+    }
+
+    // ------------------------------------------------------------ debug overlay
+
+    private static final Color HITBOX = new Color(0, 255, 0);
+
+    /**
+     * Debug overlay (./debug.sh): every hitbox outlined in green lines, drawn in
+     * full-resolution screen space so the edges sit exactly where World collides.
+     * (ox, oy) is the camera's top-left in world px.
+     */
+    private void drawHitboxes(Graphics2D g, int ox, int oy, int viewW, int viewH) {
+        Graphics2D d = (Graphics2D) g.create();
+        d.translate(-ox, -oy);
+        d.setColor(HITBOX);
+        double vl = ox - CULL_MARGIN, vt = oy - CULL_MARGIN;
+        double vr = ox + viewW + CULL_MARGIN, vb = oy + viewH + CULL_MARGIN;
+
+        List<Rect> rects = new ArrayList<>();
+        rects.addAll(world.blocks);
+        rects.addAll(world.waters);
+        rects.addAll(world.waterfalls);
+        rects.addAll(world.hazards);
+        rects.addAll(world.finishes);
+        rects.addAll(world.platforms);
+        for (Rect r : rects) {
+            if (r.right() < vl || r.left() > vr || r.bottom() < vt || r.top() > vb) continue;
+            int x = (int) Math.round(r.x), y = (int) Math.round(r.y);
+            int w = (int) Math.round(r.width), h = (int) Math.round(r.height);
+            if (h == 0) {
+                d.drawLine(x, y, x + w - 1, y); // one-way platform: a line
+            } else {
+                d.drawRect(x, y, w - 1, h - 1);
+            }
+        }
+        for (Urchin u : world.urchins) {
+            double r = u.hitRadius();
+            if (u.x + r < vl || u.x - r > vr || u.y + r < vt || u.y - r > vb) continue;
+            int s = (int) Math.round(2 * r);
+            d.drawOval((int) Math.round(u.x - r), (int) Math.round(u.y - r), s, s);
+        }
+        if (!world.dead) {
+            Player p = world.player;
+            d.drawRect((int) Math.round(p.left()), (int) Math.round(p.top()),
+                    (int) Math.round(p.halfW() * 2) - 1, (int) Math.round(p.halfH() * 2) - 1);
+        }
+        d.dispose();
     }
 
     private static Color withAlpha(Color c, int a) {
