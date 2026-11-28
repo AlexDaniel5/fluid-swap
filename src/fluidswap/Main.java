@@ -4,16 +4,39 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 /**
- * Launches the windowed game. Pass {@code --debug} (see {@code debug.sh}) to
- * draw every collision hitbox and trigger region over the scene.
+ * Launches the windowed game.
+ *
+ * <ul>
+ *   <li>No arguments: opens the level-select menu.</li>
+ *   <li>{@code lvl1}, {@code lvl2}, ...: skips the menu and starts that level
+ *       (e.g. {@code ./run.sh lvl1}).</li>
+ *   <li>{@code --debug} (see {@code debug.sh}): draws every collision hitbox and
+ *       trigger region over the scene.</li>
+ * </ul>
  */
 public final class Main {
     public static void main(String[] args) {
-        boolean debug = java.util.Arrays.asList(args).contains("--debug");
+        boolean debug = false;
+        int levelIndex = -1; // negative: show the level-select menu
+        for (String arg : args) {
+            if (arg.equals("--debug")) {
+                debug = true;
+            } else if (arg.matches("lvl[0-9]+")) {
+                int n = Integer.parseInt(arg.substring("lvl".length()));
+                if (n < 1 || n > Level.COUNT) {
+                    usage("no level " + n + " (levels are 1-" + Level.COUNT + ")");
+                }
+                levelIndex = n - 1;
+            } else {
+                usage("unknown argument '" + arg + "'");
+            }
+        }
+        final boolean withDebug = debug;
+        final int startLevel = levelIndex;
         SwingUtilities.invokeLater(() -> {
-            JFrame frame = new JFrame(debug ? "Fluid Swap [DEBUG: hitboxes]" : "Fluid Swap");
+            JFrame frame = new JFrame(withDebug ? "Fluid Swap [DEBUG: hitboxes]" : "Fluid Swap");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-            GamePanel panel = new GamePanel(0, debug);
+            GamePanel panel = new GamePanel(startLevel, withDebug);
             frame.add(panel);
             frame.pack();
             frame.setLocationRelativeTo(null);
@@ -21,5 +44,11 @@ public final class Main {
             frame.setVisible(true);
             panel.requestFocusInWindow();
         });
+    }
+
+    private static void usage(String problem) {
+        System.err.println("Error: " + problem);
+        System.err.println("Usage: ./run.sh [lvl1 | lvl2 | lvl3] [--debug]");
+        System.exit(2);
     }
 }

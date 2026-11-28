@@ -81,13 +81,40 @@ makes the dash and the slam mandatory:
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
 breaks it fails the tests, and withholding either dash drops you into the pit.
 
+## Requirements
+
+You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
+`javac`, not just a Java runtime. There are no other dependencies.
+
+- **Ubuntu / Debian / WSL:** install the *full* JDK, not the `-headless` one:
+  ```bash
+  sudo apt update
+  sudo apt install -y openjdk-21-jdk
+  javac -version     # should print javac 21.x (or 17+)
+  ```
+  The `-headless` package has no window support, so the game fails with
+  `HeadlessException: No X11 DISPLAY variable was set`. If you installed it
+  first, `sudo apt install openjdk-21-jdk` replaces it.
+- **macOS / Windows:** install a JDK 17+ (e.g. Eclipse Temurin) and make sure
+  `javac -version` works in your terminal.
+- **WSL:** the game opens its window through WSLg (Windows 11). Check that
+  `echo $DISPLAY` prints something like `:0`. On Windows 10 you need an X
+  server such as VcXsrv and to set `DISPLAY` yourself.
+
 ## Run
 
 ```bash
-./run.sh          # build + launch the game window
-./run.sh test     # build + run the headless collision tests
-./debug.sh        # build + launch with hitboxes drawn (H toggles the overlay)
+./run.sh              # build + launch the game at the level-select menu
+./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3 likewise)
+./run.sh --debug      # menu, with every hitbox drawn
+./run.sh lvl2 --debug # any combination of the above
+./run.sh test         # build + run the headless collision tests
+./debug.sh            # same as ./run.sh --debug (H toggles the overlay in-game)
 ```
+
+The **level-select menu** shows one numbered button per level. Press its number
+key (1, 2, 3, or the keypad) or click it. Levels are numbered 1–3 in the order
+of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
 platforms, water, waterfalls, hazards, the finish, urchins and the player.
@@ -96,8 +123,9 @@ Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main            # game (add --debug for hitboxes)
-java -cp out fluidswap.CollisionTest   # tests
+java -cp out fluidswap.Main                # menu (add lvl1..lvl3 and/or --debug)
+java -cp out fluidswap.Main lvl1 --debug
+java -cp out fluidswap.CollisionTest       # tests
 ```
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /

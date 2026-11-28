@@ -5,4 +5,4 @@ set -e
 cd "$(dirname "$0")"
 
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main --debug
+java -cp out fluidswap.Main --debug "$@"

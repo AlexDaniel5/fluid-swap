@@ -10,6 +10,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.event.KeyAdapter;
@@ -76,6 +77,15 @@ public final class GamePanel extends JPanel {
     private final Rectangle overlayBtn = new Rectangle();
     private boolean btnHover;
 
+    // Level-select menu (shown when started without a level argument): one
+    // numbered button per level, chosen with its number key or a click.
+    private boolean inMenu;
+    private final Rectangle[] levelBtns = new Rectangle[Level.COUNT];
+    {
+        for (int i = 0; i < levelBtns.length; i++) levelBtns[i] = new Rectangle();
+    }
+    private int menuHover = -1;
+
     private static final class Droplet {
         double x, y, vx, vy, life, maxLife, size;
         boolean smoke; // void wisp from a dash: no gravity, drifts and fades
@@ -103,11 +113,16 @@ public final class GamePanel extends JPanel {
         this(levelIndex, false);
     }
 
+    /**
+     * @param levelIndex 0-based level to start on, or a negative number to open
+     *                   the level-select menu first
+     */
     public GamePanel(int levelIndex, boolean debug) {
         this.debug = debug;
         this.showHitboxes = debug;
-        this.levelIndex = levelIndex;
-        this.world = Level.build(levelIndex);
+        this.inMenu = levelIndex < 0;
+        this.levelIndex = Math.max(0, levelIndex);
+        this.world = Level.build(this.levelIndex);
         setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
         setBackground(new Color(246, 245, 250));
         setFocusable(true);
@@ -115,6 +130,13 @@ public final class GamePanel extends JPanel {
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
                 int c = e.getKeyCode();
+                if (inMenu) {
+                    int n = levelKey(c);
+                    if (n >= 0 && n < Level.COUNT) {
+                        loadLevel(n);
+                    }
+                    return;
+                }
                 if ((c == KeyEvent.VK_ENTER || c == KeyEvent.VK_R) && buttonReady()) {
                     playAgain();
                     return;
@@ -130,6 +152,14 @@ public final class GamePanel extends JPanel {
 
         MouseAdapter mouse = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
+                if (inMenu) {
+                    int h = levelAt(e.getPoint());
+                    if (h != menuHover) {
+                        menuHover = h;
+                        setCursor(Cursor.getPredefinedCursor(h >= 0 ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+                    }
+                    return;
+                }
                 boolean hover = buttonReady() && overlayBtn.contains(e.getPoint());
                 if (hover != btnHover) {
                     btnHover = hover;
@@ -137,6 +167,13 @@ public final class GamePanel extends JPanel {
                 }
             }
             @Override public void mouseClicked(MouseEvent e) {
+                if (inMenu) {
+                    int n = levelAt(e.getPoint());
+                    if (n >= 0) {
+                        loadLevel(n);
+                    }
+                    return;
+                }
                 if (buttonReady() && overlayBtn.contains(e.getPoint())) {
                     playAgain();
                 }
@@ -190,12 +227,24 @@ public final class GamePanel extends JPanel {
      */
     private void playAgain() {
         if (world.finished) {
-            levelIndex = lastLevel() ? 0 : levelIndex + 1;
-            world = Level.build(levelIndex);
-            blockSprites.clear();
+            loadLevel(lastLevel() ? 0 : levelIndex + 1);
         } else {
             world.restart();
+            resetRunState();
         }
+    }
+
+    /** Switch to level {@code idx} (0-based), leaving the menu if it is open. */
+    private void loadLevel(int idx) {
+        levelIndex = idx;
+        world = Level.build(idx);
+        blockSprites.clear();
+        inMenu = false;
+        resetRunState();
+    }
+
+    /** Clear per-run state (inputs, effects, camera) at the start of a level or retry. */
+    private void resetRunState() {
         seenBlocksBroken = world.blocksBroken;
         left = right = jump = down = dashHeld = slamHeld = false;
         droplets.clear();
@@ -215,6 +264,11 @@ public final class GamePanel extends JPanel {
     }
 
     private void tick(double dt) {
+        if (inMenu) {
+            frame++; // the menu backdrop keeps drifting
+            repaint();
+            return;
+        }
         world.moveDir = (right ? 1 : 0) - (left ? 1 : 0);
         if (jump) {
             world.jumpRequested = true;
@@ -535,6 +589,11 @@ public final class GamePanel extends JPanel {
             skyImage = null;
         }
 
+        if (inMenu) {
+            paintMenu((Graphics2D) g, lw, lh, viewW, viewH);
+            return;
+        }
+
         // Camera snapped to the art-pixel grid so nothing shimmers as it scrolls.
         int camGX = (int) Math.round(camX / PX);
         int camGY = (int) Math.round(camY / PX);
@@ -635,6 +694,68 @@ public final class GamePanel extends JPanel {
             pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex),
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
+    }
+
+    // ------------------------------------------------------------------ menu
+
+    /** Digit key (1-9, top row or keypad) to a 0-based level index, or -1. */
+    private static int levelKey(int code) {
+        if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_9) return code - KeyEvent.VK_1;
+        if (code >= KeyEvent.VK_NUMPAD1 && code <= KeyEvent.VK_NUMPAD9) return code - KeyEvent.VK_NUMPAD1;
+        return -1;
+    }
+
+    /** Index of the level button under {@code p}, or -1. */
+    private int levelAt(Point p) {
+        for (int i = 0; i < levelBtns.length; i++) {
+            if (levelBtns[i].contains(p)) return i;
+        }
+        return -1;
+    }
+
+    /** Level-select menu: the drifting backdrop, a title, and one numbered button per level. */
+    private void paintMenu(Graphics2D g2, int lw, int lh, int viewW, int viewH) {
+        Graphics2D c = canvas.createGraphics();
+        c.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        c.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+        drawBackdrop(c, lw, lh, 0, 0);
+        c.dispose();
+
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        g2.drawImage(canvas, 0, 0, lw * PX, lh * PX, null);
+
+        pixelText(g2, "FLUID SWAP", viewW / 2, viewH / 3, 18, Math.max(3, viewW / 240),
+                new Color(40, 36, 58), GOLD, true);
+
+        int bw = 160, bh = 160, gap = 40;
+        int total = Level.COUNT * bw + (Level.COUNT - 1) * gap;
+        int x0 = (viewW - total) / 2 / PX * PX;
+        int y = (viewH / 2 - bh / 2 + 40) / PX * PX;
+        for (int i = 0; i < Level.COUNT; i++) {
+            levelBtns[i].setBounds(x0 + i * (bw + gap), y, bw, bh);
+            drawNumberButton(g2, String.valueOf(i + 1), levelBtns[i], i == menuHover);
+        }
+        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level", viewW / 2, y + bh + 60, 8, 2,
+                new Color(104, 100, 128), null, true);
+    }
+
+    /** A chamfered pixel button with a centred numeral; lit gold when hovered. */
+    private void drawNumberButton(Graphics2D g2, String label, Rectangle r, boolean hot) {
+        int bx = r.x, y = r.y, bw = r.width, bh = r.height;
+        g2.setColor(OUTLINE);
+        g2.fillRect(bx + PX, y, bw - 2 * PX, bh);
+        g2.fillRect(bx, y + PX, bw, bh - 2 * PX);
+        g2.setColor(hot ? GOLD : MARBLE_HI);
+        g2.fillRect(bx + PX, y + PX, bw - 2 * PX, bh - 2 * PX);
+        g2.setColor(MARBLE_SHADE);
+        g2.fillRect(bx + PX, y + bh - 2 * PX, bw - 2 * PX, PX);
+
+        int size = 16, scale = 4;
+        int ascent = getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, size)).getAscent();
+        pixelText(g2, label, bx + bw / 2, y + bh / 2 + ascent * scale / 2, size, scale,
+                new Color(40, 36, 58), null, true);
     }
 
     // ------------------------------------------------------------ debug overlay
