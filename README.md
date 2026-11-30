@@ -27,7 +27,7 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-There are three levels. Finishing one shows a **Next Level** button; after the
+There are four levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
@@ -77,9 +77,21 @@ makes the dash and the slam mandatory:
 6. **Finish.** Burst out of the top pool and dash across a 320 px gap to the
    flag.
 
-`CollisionTest` plays levels 2 and 3 with scripted routes. For level 2 it
+**Level 4, "The Tempered Vault"** (3600×1800), is the level where the form
+toggle (**E**, see *Forms* below) is mandatory. Three pits, each 480 px wide,
+are too wide to jump or dash across, so you have to drop into them:
+
+1. **Lava pit.** Start as the water ball. Press **E** to become the fireball
+   before stepping off the spawn ledge, then swim the lava.
+2. **Water pit.** On the next ledge, press **E** back to the water ball before
+   dropping in.
+3. **Lava pit.** Press **E** to become the fireball again and swim across.
+4. **Finish.** Jump up to the flag on the dry platform.
+
+`CollisionTest` plays levels 2, 3 and 4 with scripted routes. For level 2 it
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
 breaks it fails the tests, and withholding either dash drops you into the pit.
+For level 4, a route that never presses **E** dies in the first lava pit.
 
 ## Requirements
 
@@ -105,7 +117,7 @@ You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 
 ```bash
 ./run.sh              # build + launch the game at the level-select menu
-./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3 likewise)
+./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, lvl4 likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
 ./run.sh test         # build + run the headless collision tests
@@ -113,7 +125,7 @@ You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 ```
 
 The **level-select menu** shows one numbered button per level. Press its number
-key (1, 2, 3, or the keypad) or click it. Levels are numbered 1–3 in the order
+key (1–4, or the keypad) or click it. Levels are numbered 1–4 in the order
 of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
@@ -123,14 +135,29 @@ Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main                # menu (add lvl1..lvl3 and/or --debug)
+java -cp out fluidswap.Main                # menu (add lvl1..lvl4 and/or --debug)
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 ```
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
 climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
-**T** to ground slam.
+**T** to ground slam, **E** to switch form.
+
+## Forms
+
+The character has two forms. **E** toggles between them, and the view shows
+the current one in the HUD.
+
+- **Water ball** (the default, and where every life starts). It swims in
+  water. Lava kills it on contact.
+- **Fireball.** A flame-licked orb that swims in lava. Water and waterfalls
+  kill it on contact.
+
+The forms differ only in how they look and which liquid they survive. Their
+size, movement, dash and slam are identical. A death uses the same respawn as
+every other hazard, and that respawn returns you to the water ball.
+Switching into the wrong liquid, even while already inside it, is fatal.
 
 ## Dash
 

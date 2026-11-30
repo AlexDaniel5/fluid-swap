@@ -48,7 +48,7 @@ public final class Main {
 
     private static void usage(String problem) {
         System.err.println("Error: " + problem);
-        System.err.println("Usage: ./run.sh [lvl1 | lvl2 | lvl3] [--debug]");
+        System.err.println("Usage: ./run.sh [lvl1 | lvl2 | lvl3 | lvl4] [--debug]");
         System.exit(2);
     }
 }

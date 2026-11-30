@@ -18,6 +18,19 @@ public final class Player {
     /** True when the hitbox overlaps a waterfall column (can cling and climb). */
     public boolean onWaterfall = false;
 
+    /**
+     * The character's form. The water ball swims in water and is killed by
+     * lava; the fireball swims in lava and is killed by water (and by
+     * waterfalls, which are water). Toggled with E.
+     */
+    public enum Form { WATER, FIRE }
+    public Form form = Form.WATER;
+
+    /** The liquid this form swims in (the other kind kills it). */
+    public Water.Kind swimsIn() {
+        return form == Form.FIRE ? Water.Kind.LAVA : Water.Kind.WATER;
+    }
+
     /** Last horizontal direction moved (+1 right, -1 left); the dash goes this way. */
     public int facing = 1;
     /** Seconds left in the current dash (0 when not dashing). */

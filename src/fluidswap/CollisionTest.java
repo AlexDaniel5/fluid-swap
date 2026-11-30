@@ -70,6 +70,14 @@ public final class CollisionTest {
         testLevel2BackflowNeedsDash();
         testLevel3IsBeatable();
         testLevel3NeedsBothDashes();
+        testWaterFormDrownsInLava();
+        testFireFormDrownsInWater();
+        testFireFormSwimsInLava();
+        testFormToggleWithE();
+        testFormSwitchInLiquidIsFatal();
+        testRespawnResetsForm();
+        testLevel4IsBeatable();
+        testLevel4NeedsTheRightForms();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -1074,6 +1082,130 @@ public final class CollisionTest {
     private static void testLevel3NeedsBothDashes() {
         check("level 3's first gap can't be cleared without a dash", playLevel3(false, true).dead);
         check("level 3's finish can't be reached without a dash", playLevel3(true, false).dead);
+    }
+
+    // --- forms and liquids -----------------------------------------------
+
+    /** A lava pool and a water pool, each with a floor, side by side. */
+    private static World liquidWorld(Player p) {
+        World w = new World(p);
+        w.addBlock(new Block(-100, 300, 1000, 60, Block.Type.SOLID)); // floor under both pools
+        w.addWater(Water.lava(-100, 100, 300, 200));                    // x[-100..200]
+        w.addWater(new Water(300, 100, 300, 200));                      // x[300..600]
+        return w;
+    }
+
+    private static void testWaterFormDrownsInLava() {
+        Player p = new Player(50, 200, 20);                             // centred over the lava
+        World w = liquidWorld(p);
+        simulate(w, 0.05);
+        check("the water ball dies in lava", w.dead);
+    }
+
+    private static void testFireFormDrownsInWater() {
+        Player p = new Player(450, 200, 20);                            // centred over the water
+        p.form = Player.Form.FIRE;
+        World w = liquidWorld(p);
+        simulate(w, 0.05);
+        check("the fireball dies in water", w.dead);
+    }
+
+    private static void testFireFormSwimsInLava() {
+        Player p = new Player(50, 200, 20);
+        p.form = Player.Form.FIRE;
+        World w = liquidWorld(p);
+        simulate(w, 1.0);
+        check("the fireball survives lava", !w.dead);
+        check("the fireball swims in lava", p.inWater);
+        check("the fireball swims at water speed", w.activeMoveSpeed() == World.WATER_SPEED);
+    }
+
+    private static void testFormToggleWithE() {
+        Player p = new Player(500, 200, 20);
+        World w = new World(p);
+        w.addBlock(new Block(-100, 300, 1000, 60, Block.Type.SOLID));   // dry floor only
+        w.formRequested = true;
+        w.step(1.0 / 240.0);
+        check("E switches the water ball to fire", p.form == Player.Form.FIRE && w.formSwitches == 1);
+        w.formRequested = true;
+        w.step(1.0 / 240.0);
+        check("E switches back to water", p.form == Player.Form.WATER && w.formSwitches == 2);
+    }
+
+    private static void testFormSwitchInLiquidIsFatal() {
+        Player q = new Player(50, 200, 20);
+        q.form = Player.Form.FIRE;
+        World v = liquidWorld(q);
+        simulate(v, 0.05);
+        check("the fireball is safe in lava before switching", !v.dead);
+        v.formRequested = true;                                          // fire -> water inside lava
+        simulate(v, 0.05);
+        check("switching to water while in lava is fatal", v.dead);
+    }
+
+    private static void testRespawnResetsForm() {
+        Player p = new Player(500, 200, 20);
+        World w = liquidWorld(p);
+        p.form = Player.Form.FIRE;
+        w.addHazard(new Hazard(0, 900, 2000, 200));
+        p.pos.y = 950;
+        simulate(w, 0.05);
+        check("fell into the hazard", w.dead);
+        simulate(w, World.DEATH_DURATION + 0.2);
+        check("respawn starts as the water ball", !w.dead && p.form == Player.Form.WATER);
+    }
+
+    // --- levels -----------------------------------------------------------
+
+    /**
+     * Drive level 4 with a scripted route: switch to fireball, swim the lava
+     * pit, switch to water, swim the water pit, switch to fireball, swim the
+     * last lava pit, then jump to the flag. With {@code switchForms} false the
+     * player never toggles, so the first pit must kill.
+     */
+    private static World playLevel4(boolean switchForms) {
+        World w = Level.build(3);
+        Player p = w.player;
+        double dt = 1 / 60.0;
+        int phase = 0;
+        boolean pressed = false;
+        for (int i = 0; i < 60 * 90 && !w.finished && !w.dead; i++) {
+            w.moveDir = 0;
+            w.climbUp = w.climbDown = false;
+            boolean wantForm = false;
+            switch (phase) {
+                case 0 -> { wantForm = switchForms; w.moveDir = 1; if (p.pos.x >= 620) phase = 1; }
+                case 1 -> { w.moveDir = 1; w.climbUp = true; if (p.onGround && p.pos.x >= 1090) phase = 2; }
+                case 2 -> { wantForm = switchForms; w.moveDir = 1; if (p.pos.x >= 1395) phase = 3; }
+                case 3 -> { w.moveDir = 1; w.climbUp = true; if (p.onGround && p.pos.x >= 1890) phase = 4; }
+                case 4 -> { wantForm = switchForms; w.moveDir = 1; if (p.pos.x >= 2235) phase = 5; }
+                case 5 -> { w.moveDir = 1; w.climbUp = true; if (p.onGround && p.pos.x >= 2730) phase = 6; }
+                case 6 -> { w.moveDir = 1; if (p.pos.x >= 2990 && p.onGround) { w.jumpRequested = true; phase = 7; } }
+                case 7 -> { w.moveDir = 1; if (p.onGround && p.pos.x > 3130) phase = 8; }
+                case 8 -> { w.moveDir = 1; }
+                default -> { }
+            }
+            // Press E once per pit, at the moment the phase asks for it.
+            if (wantForm && !pressed) {
+                w.formRequested = true;
+                pressed = true;
+            } else if (!wantForm) {
+                pressed = false;
+            }
+            w.step(dt);
+        }
+        return w;
+    }
+
+    private static void testLevel4IsBeatable() {
+        World w = playLevel4(true);
+        check("scripted route completes level 4 (dead=" + w.dead + ", at "
+                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.finished);
+        check("the route toggled the form three times", w.formSwitches == 3);
+    }
+
+    private static void testLevel4NeedsTheRightForms() {
+        check("level 4's first lava pit kills the water ball", playLevel4(false).dead);
     }
 
     // --- helpers ---------------------------------------------------------

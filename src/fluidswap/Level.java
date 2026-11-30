@@ -22,6 +22,11 @@ package fluidswap;
  * through a cracked marble lid into a flooded cistern, swim under a wall
  * past urchins on the floor, hop an urchin, then climb a waterfall between two
  * floating pools and dash out to a distant finish.
+ *
+ * <p><b>Level 4 — "The Tempered Vault"</b>: the first level where the form
+ * toggle (E) is mandatory. Three pits too wide to jump or dash across: lava,
+ * then water, then lava. Each must be entered in the right form, so switch
+ * before you step off each ledge.
  */
 public final class Level {
 
@@ -40,9 +45,11 @@ public final class Level {
     public static final double FINISH_SINK = 10;
 
     /** Number of levels in the game. */
-    public static final int COUNT = 3;
+    public static final int COUNT = 4;
 
-    private static final String[] NAMES = {"The Floating Pools", "The Undertow", "The Sunken Stair"};
+    private static final String[] NAMES = {
+        "The Floating Pools", "The Undertow", "The Sunken Stair", "The Tempered Vault"
+    };
 
     /** Display name of level {@code n} (0-based). */
     public static String name(int n) {
@@ -55,6 +62,7 @@ public final class Level {
             case 0 -> build();
             case 1 -> buildUndertow();
             case 2 -> buildSunkenStair();
+            case 3 -> buildTemperedVault();
             default -> throw new IllegalArgumentException("no level " + n);
         };
     }
@@ -244,6 +252,63 @@ public final class Level {
         Block finishPlatform = new Block(3320, 360, 220, 40, Block.Type.GRASS); // x[3320..3540]
         world.addBlock(finishPlatform);
         world.addFinish(finishOn(finishPlatform, 30, 160, 110));
+
+        return world;
+    }
+
+    public static final int L4_WIDTH = 3600;
+    public static final int L4_HEIGHT = 1800;
+
+    /**
+     * Level 4, left to right. Every pit is 480 px wide, wider than a jump plus
+     * a dash reaches, so the only way across is down into the liquid.
+     * <ol>
+     *   <li><b>Spawn ledge, then lava.</b> Start as the water ball. Switch to
+     *       the fireball (E) before stepping off, then swim the lava pit.</li>
+     *   <li><b>Landing ledge, then water.</b> Switch back to the water ball (E)
+     *       before dropping into the water pit, then swim it.</li>
+     *   <li><b>Ledge, then lava again.</b> Switch to the fireball (E) once more.</li>
+     *   <li><b>Finish.</b> A dry platform up and to the right, reached by a jump.</li>
+     * </ol>
+     */
+    private static World buildTemperedVault() {
+        double W = L4_WIDTH, H = L4_HEIGHT;
+        Block spawnLedge = new Block(160, 1000, 440, 48, Block.Type.GRASS);     // x[160..600]
+        World world = new World(standingOn(spawnLedge, 280));
+        world.setSize(W, H);
+        world.addBlock(spawnLedge);
+
+        world.addBlock(new Block(-40, 0, 40, H, Block.Type.SOLID));
+        world.addBlock(new Block(W, 0, 40, H, Block.Type.SOLID));
+        world.addHazard(new Hazard(0, 1600, W, H - 1600));
+
+        // Solid floor under everything, and solid cavern walls that bound each
+        // pit (the walls are the ones the liquids sit between).
+        world.addBlock(new Block(0, 1400, W, 60, Block.Type.SOLID));            // floor
+        world.addBlock(new Block(0, 1048, 600, 352, Block.Type.SOLID));        // under spawn; pit A's left wall
+        world.addBlock(new Block(1080, 1048, 320, 352, Block.Type.SOLID));     // pit A's right wall; under ledge B
+        world.addBlock(new Block(1880, 1048, 360, 352, Block.Type.SOLID));     // pit B's right wall; under ledge C
+        world.addBlock(new Block(2720, 1048, 360, 352, Block.Type.SOLID));     // pit C's right wall; under ledge D
+
+        // Pit A: lava, x[600..1080], between the spawn ledge and ledge B.
+        world.addWater(Water.lava(600, 1000, 480, 400));
+        Block ledgeB = new Block(1080, 1000, 320, 48, Block.Type.GRASS);       // x[1080..1400]
+        world.addBlock(ledgeB);
+
+        // Pit B: water, x[1400..1880], between ledge B and ledge C.
+        world.addWater(new Water(1400, 1000, 480, 400));
+        Block ledgeC = new Block(1880, 1000, 360, 48, Block.Type.GRASS);       // x[1880..2240]
+        world.addBlock(ledgeC);
+
+        // Pit C: lava, x[2240..2720], between ledge C and ledge D.
+        world.addWater(Water.lava(2240, 1000, 480, 400));
+        Block ledgeD = new Block(2720, 1000, 360, 48, Block.Type.GRASS);       // x[2720..3080]
+        world.addBlock(ledgeD);
+
+        // The finish: a dry platform up and right of ledge D, with a flag.
+        Block finishPlatform = new Block(3120, 900, 280, 40, Block.Type.GRASS); // x[3120..3400]
+        world.addBlock(finishPlatform);
+        world.addFinish(finishOn(finishPlatform, 80, 160, 110));
 
         return world;
     }

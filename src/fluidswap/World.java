@@ -16,6 +16,10 @@ import java.util.List;
  * ignores gravity and can climb up or down slowly, which is how the islands at
  * different heights are reached.
  *
+ * Liquids come in two kinds (see {@link Water.Kind}). The water ball swims in
+ * water and dies in lava; the fireball (toggled with E) swims in lava and dies
+ * in water and waterfalls. A death uses the same respawn as every other hazard.
+ *
  * NOTE: "glowing areas" that grant the player effects are still intentionally
  * NOT implemented. They would be another list of trigger regions checked like
  * water / waterfalls are below.
@@ -146,6 +150,10 @@ public final class World {
     public boolean climbDown = false; // down key held (descend a waterfall)
     public boolean dashRequested = false; // dash key pressed (one-shot, like a jump)
     public boolean slamRequested = false; // slam key pressed (one-shot)
+    public boolean formRequested = false; // form key (E) pressed (one-shot): toggles water <-> fire
+
+    // Count of form switches, so the view can react when it changes.
+    public int formSwitches = 0;
 
     // Count of dashes started, so the view can spawn a dash burst when it changes.
     public int dashes = 0;
@@ -229,13 +237,13 @@ public final class World {
             // so the level can't be disturbed or the goal re-triggered.
             finishElapsed += dt;
             moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
+            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
             player.dashTime = 0;
             player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
             player.pos.x = finishAnchorX;
             player.pos.y = finishAnchorY;
-            player.inWater = overlapsAny(waters);
+            player.inWater = overlapsOwnLiquid();
             player.onWaterfall = false;
             return;
         }
@@ -245,7 +253,7 @@ public final class World {
             // respawn at the start once the effect has played out.
             deathElapsed += dt;
             moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
+            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
             player.dashTime = 0;
             player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
@@ -257,9 +265,17 @@ public final class World {
             return;
         }
 
-        // Determine medium from current position (water + previous grounded state).
-        player.inWater = overlapsAny(waters);
-        player.onWaterfall = overlapsAny(waterfalls);
+        // E toggles the form. It is applied before the medium is read, so the
+        // new form swims (or drowns) from this very step on.
+        if (formRequested) {
+            player.form = player.form == Player.Form.WATER ? Player.Form.FIRE : Player.Form.WATER;
+            formSwitches++;
+        }
+        formRequested = false;
+
+        // Determine medium from current position (own liquid + previous grounded state).
+        player.inWater = overlapsOwnLiquid();
+        player.onWaterfall = inOwnWaterfall();
         Water startWater = deepestWater();
         boolean enteredStepInWater = startWater != null;
 
@@ -348,8 +364,8 @@ public final class World {
         }
 
         // Re-evaluate region state after moving so it is accurate for rendering.
-        player.inWater = overlapsAny(waters);
-        player.onWaterfall = overlapsAny(waterfalls);
+        player.inWater = overlapsOwnLiquid();
+        player.onWaterfall = inOwnWaterfall();
 
         if (slamMove) {
             if (player.onGround && smashCrackedFloor()) {
@@ -390,7 +406,9 @@ public final class World {
         }
 
         // Record a water exit (into air, not into a waterfall) for the view.
-        if (enteredStepInWater && !player.inWater && !player.onWaterfall) {
+        // (Lava doesn't splash like water, so only water exits are recorded.)
+        if (enteredStepInWater && !player.inWater && !player.onWaterfall
+                && startWater.kind == Water.Kind.WATER) {
             recordWaterExit(startWater);
         }
 
@@ -406,6 +424,9 @@ public final class World {
         } else if (touchesUrchin()) {
             die(true);
         } else if (overlapsAny(hazards)) {
+            die(false);
+        } else if (touchesForeignLiquid()) {
+            // The wrong element: water kills the fireball, lava kills the water ball.
             die(false);
         }
     }
@@ -566,7 +587,7 @@ public final class World {
         finished = false;
         finishElapsed = 0;
         moveDir = 0;
-        jumpRequested = climbUp = climbDown = dashRequested = slamRequested = false;
+        jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
         respawn();
     }
 
@@ -583,6 +604,7 @@ public final class World {
         player.onGround = false;
         player.inWater = false;
         player.onWaterfall = false;
+        player.form = Player.Form.WATER; // every life starts as the water ball
         player.dashTime = 0;
         player.dashCooldown = 0;
         player.dashReady = true;
@@ -634,6 +656,36 @@ public final class World {
                 onPlatform = true;
             }
         }
+    }
+
+    /** @return true if the player overlaps a liquid their current form swims in. */
+    private boolean overlapsOwnLiquid() {
+        Water.Kind own = player.swimsIn();
+        for (Water w : waters) {
+            if (w.kind == own && Collision.intersects(player, w)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Waterfalls are water, so only the water ball can cling to and climb one.
+     * To the fireball a waterfall is a lethal liquid (see {@link #touchesForeignLiquid}).
+     */
+    private boolean inOwnWaterfall() {
+        return player.form == Player.Form.WATER && overlapsAny(waterfalls);
+    }
+
+    /** @return true if the player touches a liquid their form cannot survive. */
+    private boolean touchesForeignLiquid() {
+        Water.Kind own = player.swimsIn();
+        for (Water w : waters) {
+            if (w.kind != own && Collision.intersects(player, w)) {
+                return true;
+            }
+        }
+        return player.form == Player.Form.FIRE && overlapsAny(waterfalls);
     }
 
     /** @return true if the player's hitbox overlaps any rectangle in the list. */
@@ -693,6 +745,9 @@ public final class World {
         Water best = null;
         double bestArea = 0;
         for (Water w : waters) {
+            if (w.kind != player.swimsIn()) {
+                continue; // a liquid your form would drown in isn't a pool you swim in
+            }
             double a = w.overlapArea(player);
             if (a > bestArea) {
                 bestArea = a;

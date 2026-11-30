@@ -39,6 +39,7 @@ public final class GamePanel extends JPanel {
     private boolean left, right, jump, down;
     private boolean dashHeld; // F is down (a dash fires once per press, not on key repeat)
     private boolean slamHeld; // T is down (likewise one slam per press)
+    private boolean formHeld; // E is down (likewise one form switch per press)
     private long frame; // animation counter for the waterfalls
 
     // Blocks are static, so each is rendered once into a sprite (see
@@ -205,6 +206,12 @@ public final class GamePanel extends JPanel {
                 }
                 slamHeld = down;
             }
+            case KeyEvent.VK_E -> {
+                if (down && !formHeld) {
+                    world.formRequested = true;
+                }
+                formHeld = down;
+            }
         }
     }
 
@@ -246,7 +253,7 @@ public final class GamePanel extends JPanel {
     /** Clear per-run state (inputs, effects, camera) at the start of a level or retry. */
     private void resetRunState() {
         seenBlocksBroken = world.blocksBroken;
-        left = right = jump = down = dashHeld = slamHeld = false;
+        left = right = jump = down = dashHeld = slamHeld = formHeld = false;
         droplets.clear();
         ghosts.clear();
         shocks.clear();
@@ -612,7 +619,9 @@ public final class GamePanel extends JPanel {
             if (f.overlaps(vl, vt, vr, vb)) drawWaterfall(c, f);
         }
         for (Water w : world.waters) {
-            if (w.overlaps(vl, vt, vr, vb)) drawWater(c, w);
+            if (w.overlaps(vl, vt, vr, vb)) {
+                if (w.kind == Water.Kind.LAVA) drawLava(c, w); else drawWater(c, w);
+            }
         }
         for (Block b : world.blocks) {
             if (b.overlaps(vl, vt, vr, vb)) {
@@ -682,7 +691,7 @@ public final class GamePanel extends JPanel {
                 case AIR -> "AIR (medium)";
             };
             Color hud = new Color(104, 100, 128);
-            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T",
+            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E",
                     12, 22, 9, 2, hud, MARBLE_HI, false);
             String dash = p.dashing() ? "DASHING"
                     : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
@@ -691,7 +700,9 @@ public final class GamePanel extends JPanel {
             pixelText(g2, "Medium: " + medium + "   speed=" + (int) world.activeMoveSpeed()
                     + "   dash: " + dash + "   slam: " + slam,
                     12, 44, 9, 2, hud, MARBLE_HI, false);
-            pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex),
+            String form = p.form == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
+            pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
+                    + "   Form: " + form + "  [E to switch]",
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
     }
@@ -1277,7 +1288,9 @@ public final class GamePanel extends JPanel {
         double r = p.radius / PX;
         for (double[] gh : ghosts) {
             double t = gh[2] / GHOST_LIFE; // 1 fresh -> 0 gone
-            g.setColor(new Color(60, 140, 196, (int) (130 * t)));
+            boolean fire = p.form == Player.Form.FIRE;
+            g.setColor(fire ? new Color(230, 110, 40, (int) (130 * t))
+                            : new Color(60, 140, 196, (int) (130 * t)));
             blob(g, gh[0] / PX, gh[1] / PX, r * (0.6 + 0.4 * t), r * (0.45 + 0.4 * t));
         }
     }
@@ -1306,24 +1319,37 @@ public final class GamePanel extends JPanel {
     }
 
     // Water-orb palette: deep blue rim, clear body, pale refracted core.
-    private static final Color WATER_EDGE   = new Color(24, 70, 112);
-    private static final Color WATER_BODY   = new Color(58, 140, 196);
-    private static final Color WATER_CORE   = new Color(118, 196, 232);
+    private static final Color WATER_EDGE    = new Color(24, 70, 112);
+    private static final Color WATER_BODY    = new Color(58, 140, 196);
+    private static final Color WATER_CORE    = new Color(118, 196, 232);
     private static final Color WATER_CAUSTIC = new Color(196, 240, 252);
-    private static final Color WATER_GLINT  = new Color(246, 252, 255);
+    private static final Color WATER_GLINT   = new Color(246, 252, 255);
+
+    // Fireball palette: a dark ember rim, orange body, yellow-hot core.
+    private static final Color FIRE_EDGE     = new Color(104, 26, 10);
+    private static final Color FIRE_BODY     = new Color(228, 92, 26);
+    private static final Color FIRE_CORE     = new Color(255, 196, 70);
+    private static final Color FIRE_CAUSTIC  = new Color(255, 246, 190);
+    private static final Color FIRE_GLINT    = new Color(255, 252, 230);
 
     /**
-     * The player: a translucent water droplet — deep blue rim, a lighter core
-     * refracting the light, a bright caustic near the base and a sharp glint.
+     * The player: a water droplet (blue rim, refracted core, caustic, glint) or
+     * a fireball (ember rim, hot core, flickering flame tongues). The form only
+     * changes the look; the hitbox and physics are the same.
      */
     private void drawPlayer(Graphics2D g, Player p) {
+        boolean fire = p.form == Player.Form.FIRE;
+        Color edge = fire ? FIRE_EDGE : WATER_EDGE;
+        Color body = fire ? FIRE_BODY : WATER_BODY;
+        Color core = fire ? FIRE_CORE : WATER_CORE;
+        Color hot  = fire ? FIRE_CAUSTIC : WATER_CAUSTIC;
         double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX;
         if (p.dashing()) {
             // Stretched along the dash, with a bright leading edge.
             double rx = r + 1.5, ry = r - 1;
             double bx = cx - p.facing * 0.5;
-            waterOrb(g, bx, cy, rx, ry);
-            g.setColor(WATER_CAUSTIC);
+            orb(g, bx, cy, rx, ry, edge, body, core);
+            g.setColor(hot);
             int lead = (int) Math.floor(bx + p.facing * (rx - 2));
             g.fillRect(lead, (int) Math.floor(cy) - 1, 1, 2);
             return;
@@ -1332,34 +1358,78 @@ public final class GamePanel extends JPanel {
             // Squashed tall along the fall, with a bright leading edge underneath.
             double k = Math.min(1.0, p.slamBoost / (World.SLAM_SPEED * 0.5));
             double rx = r - k, ry = r + 1.5 * k;
-            waterOrb(g, cx, cy - 0.5, rx, ry);
-            g.setColor(WATER_CAUSTIC);
+            orb(g, cx, cy - 0.5, rx, ry, edge, body, core);
+            g.setColor(hot);
             g.fillRect((int) Math.floor(cx) - 1, (int) Math.floor(cy - 0.5 + ry - 2), 2, 1);
             return;
         }
-        waterOrb(g, cx, cy, r, r);
+        orb(g, cx, cy, r, r, edge, body, core);
         int ix = (int) Math.floor(cx), iy = (int) Math.floor(cy), ir = (int) Math.round(r);
         // Caustic: light focused through the droplet onto its lower-left inside.
-        g.setColor(WATER_CAUSTIC);
+        g.setColor(hot);
         g.fillRect(ix - ir + 2, iy + ir - 3, 2, 1);
         g.fillRect(ix - ir + 3, iy + ir - 4, 1, 1);
         // Specular glint, upper-left.
-        g.setColor(WATER_GLINT);
+        g.setColor(fire ? FIRE_GLINT : WATER_GLINT);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2 - 1, 2, 1);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2, 1, 1);
     }
 
     /**
-     * A translucent water blob at (cx, cy) with radii (rx, ry): dark blue edge,
-     * mid-blue body, and a lighter core offset toward the light (upper-left).
+     * A translucent water blob at (cx, cy) with radii (rx, ry): dark edge,
+     * mid body, and a lighter core offset toward the light (upper-left).
      */
-    private static void waterOrb(Graphics2D g, double cx, double cy, double rx, double ry) {
-        g.setColor(WATER_EDGE);
+    private static void orb(Graphics2D g, double cx, double cy, double rx, double ry,
+                            Color edge, Color body, Color core) {
+        g.setColor(edge);
         blob(g, cx, cy, rx, ry);
-        g.setColor(WATER_BODY);
+        g.setColor(body);
         blob(g, cx, cy, rx - 1, ry - 1);
-        g.setColor(WATER_CORE);
+        g.setColor(core);
         blob(g, cx - 0.7, cy - 0.7, rx - 2.4, ry - 2.4);
+    }
+
+    /**
+     * Lava: a dark crust edged with hot orange, bright bubbles rising through
+     * it and a flickering yellow-hot surface. Same footprint as water.
+     */
+    private void drawLava(Graphics2D g, Water w) {
+        int x0 = gx(w.left()), x1 = gx(w.right()), y0 = gx(w.top()), y1 = gx(w.bottom());
+        int ww = x1 - x0, hh = y1 - y0;
+        g.setColor(new Color(150, 40, 14));
+        g.fillRect(x0, y0, ww, hh);
+        // Hotter toward the middle, deep red toward the floor.
+        g.setColor(new Color(214, 84, 24));
+        g.fillRect(x0, y0 + hh / 3, ww, hh - hh / 3);
+        g.setColor(new Color(248, 140, 40));
+        g.fillRect(x0, y0 + 2 * hh / 3, ww, hh - 2 * hh / 3);
+        // Dark crust streaks drifting across.
+        for (int i = 0; i < Math.max(4, ww * hh / 500); i++) {
+            int h = hash(i + 91, x0 * 29 + y0);
+            int gy = y0 + 6 + (h % Math.max(1, hh - 10));
+            int gxp = x0 + 2 + (int) (((h >>> 8) + frame * (0.05 + (h % 4) * 0.02)) % Math.max(1, ww - 8));
+            g.setColor(new Color(120, 30, 10, 150));
+            g.fillRect(gxp, gy, 4 + h % 4, 1);
+        }
+        // Rising bubbles.
+        for (int i = 0; i < Math.max(3, ww * hh / 900); i++) {
+            int h = hash(i + 17, x0 * 13 + y0);
+            int period = 40 + (h >>> 6) % 40;
+            int bx = x0 + 2 + h % Math.max(1, ww - 4);
+            int by = y1 - 2 - (int) (((frame + (h >>> 3)) % period) * (hh - 6) / period);
+            if (by > y0 + 2) {
+                g.setColor(new Color(255, 214, 110, 200));
+                g.fillRect(bx, by, 2, 2);
+            }
+        }
+        // Surface: a bright yellow-hot crest that wavers.
+        g.setColor(new Color(255, 200, 90));
+        g.fillRect(x0, y0 + 1, ww, 1);
+        g.setColor(new Color(255, 244, 180));
+        for (int x = x0; x < x1; x++) {
+            double wv = Math.sin((x + frame * 0.1) * 0.4) + Math.sin((x - frame * 0.06) * 0.17);
+            g.fillRect(x, wv > 1.1 ? y0 - 1 : y0, 1, 1);
+        }
     }
 
     /** Splash droplets as tiny pale pixels, stretched when falling fast. */
