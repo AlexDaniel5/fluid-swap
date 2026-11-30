@@ -1272,12 +1272,12 @@ public final class GamePanel extends JPanel {
 
     // ---------------------------------------------------------------- actors
 
-    /** Dash afterimages: void-dark copies of the orb fading out behind it. */
+    /** Dash afterimages: translucent water copies of the orb fading out behind it. */
     private void drawGhosts(Graphics2D g, Player p) {
         double r = p.radius / PX;
         for (double[] gh : ghosts) {
             double t = gh[2] / GHOST_LIFE; // 1 fresh -> 0 gone
-            g.setColor(new Color(30, 26, 44, (int) (150 * t)));
+            g.setColor(new Color(60, 140, 196, (int) (130 * t)));
             blob(g, gh[0] / PX, gh[1] / PX, r * (0.6 + 0.4 * t), r * (0.45 + 0.4 * t));
         }
     }
@@ -1305,48 +1305,61 @@ public final class GamePanel extends JPanel {
         }
     }
 
-    /** The player: a small dark orb with a pale rim light — ink on marble. */
+    // Water-orb palette: deep blue rim, clear body, pale refracted core.
+    private static final Color WATER_EDGE   = new Color(24, 70, 112);
+    private static final Color WATER_BODY   = new Color(58, 140, 196);
+    private static final Color WATER_CORE   = new Color(118, 196, 232);
+    private static final Color WATER_CAUSTIC = new Color(196, 240, 252);
+    private static final Color WATER_GLINT  = new Color(246, 252, 255);
+
+    /**
+     * The player: a translucent water droplet — deep blue rim, a lighter core
+     * refracting the light, a bright caustic near the base and a sharp glint.
+     */
     private void drawPlayer(Graphics2D g, Player p) {
         double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX;
         if (p.dashing()) {
-            // Stretched along the dash, with a pale leading edge.
+            // Stretched along the dash, with a bright leading edge.
             double rx = r + 1.5, ry = r - 1;
-            g.setColor(new Color(20, 18, 30));
-            blob(g, cx - p.facing * 0.5, cy, rx, ry);
-            g.setColor(new Color(46, 42, 64));
-            blob(g, cx - p.facing * 0.5, cy, rx - 1, ry - 1);
-            g.setColor(new Color(236, 236, 248));
-            int lead = (int) Math.floor(cx - p.facing * 0.5 + p.facing * (rx - 2));
+            double bx = cx - p.facing * 0.5;
+            waterOrb(g, bx, cy, rx, ry);
+            g.setColor(WATER_CAUSTIC);
+            int lead = (int) Math.floor(bx + p.facing * (rx - 2));
             g.fillRect(lead, (int) Math.floor(cy) - 1, 1, 2);
             return;
         }
         if (p.slamming()) {
-            // Squashed tall along the fall, with a pale leading edge underneath.
+            // Squashed tall along the fall, with a bright leading edge underneath.
             double k = Math.min(1.0, p.slamBoost / (World.SLAM_SPEED * 0.5));
             double rx = r - k, ry = r + 1.5 * k;
-            g.setColor(new Color(20, 18, 30));
-            blob(g, cx, cy - 0.5, rx, ry);
-            g.setColor(new Color(46, 42, 64));
-            blob(g, cx, cy - 0.5, rx - 1, ry - 1);
-            g.setColor(new Color(236, 236, 248));
+            waterOrb(g, cx, cy - 0.5, rx, ry);
+            g.setColor(WATER_CAUSTIC);
             g.fillRect((int) Math.floor(cx) - 1, (int) Math.floor(cy - 0.5 + ry - 2), 2, 1);
             return;
         }
-        g.setColor(new Color(20, 18, 30));
-        disc(g, cx, cy, r);
-        g.setColor(new Color(46, 42, 64));
-        disc(g, cx, cy, r - 1);
-        g.setColor(new Color(64, 60, 88));
-        disc(g, cx - 0.8, cy - 0.8, r - 2.2);
-        // Pale rim light along the lower right (reflected marble).
-        g.setColor(new Color(200, 198, 220));
+        waterOrb(g, cx, cy, r, r);
         int ix = (int) Math.floor(cx), iy = (int) Math.floor(cy), ir = (int) Math.round(r);
-        g.fillRect(ix + ir - 2, iy + 1, 1, 2);
-        g.fillRect(ix + 1, iy + ir - 2, 2, 1);
-        // Specular highlight.
-        g.setColor(new Color(244, 244, 252));
+        // Caustic: light focused through the droplet onto its lower-left inside.
+        g.setColor(WATER_CAUSTIC);
+        g.fillRect(ix - ir + 2, iy + ir - 3, 2, 1);
+        g.fillRect(ix - ir + 3, iy + ir - 4, 1, 1);
+        // Specular glint, upper-left.
+        g.setColor(WATER_GLINT);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2 - 1, 2, 1);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2, 1, 1);
+    }
+
+    /**
+     * A translucent water blob at (cx, cy) with radii (rx, ry): dark blue edge,
+     * mid-blue body, and a lighter core offset toward the light (upper-left).
+     */
+    private static void waterOrb(Graphics2D g, double cx, double cy, double rx, double ry) {
+        g.setColor(WATER_EDGE);
+        blob(g, cx, cy, rx, ry);
+        g.setColor(WATER_BODY);
+        blob(g, cx, cy, rx - 1, ry - 1);
+        g.setColor(WATER_CORE);
+        blob(g, cx - 0.7, cy - 0.7, rx - 2.4, ry - 2.4);
     }
 
     /** Splash droplets as tiny pale pixels, stretched when falling fast. */
