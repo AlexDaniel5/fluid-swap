@@ -11,6 +11,12 @@ public final class CollisionTest {
     private static int passed = 0;
     private static int failed = 0;
 
+    /**
+     * Called after every step of the scripted level routes, so other tests
+     * (AudioTest) can watch a real playthrough. Does nothing by default.
+     */
+    static java.util.function.Consumer<World> afterRouteStep = w -> { };
+
     public static void main(String[] args) {
         testIntersectsOverlapping();
         testNoCollisionWhenApart();
@@ -934,7 +940,7 @@ public final class CollisionTest {
      * climb the waterfall, then burst out and dash to the flag. Either dash can
      * be withheld to show the gap is impassable without it.
      */
-    private static World playLevel3(boolean dashGap, boolean dashFinish) {
+    static World playLevel3(boolean dashGap, boolean dashFinish) {
         World w = Level.build(2);
         Player p = w.player;
         double dt = 1 / 60.0;
@@ -975,6 +981,7 @@ public final class CollisionTest {
             }
             if (phase != prev) phaseTime = 0;
             w.step(dt);
+            afterRouteStep.accept(w);
         }
         return w;
     }
@@ -985,7 +992,7 @@ public final class CollisionTest {
      * ledge, dash upstream through the backflow, then burst out to the flag.
      * With {@code dash} false the backflow must be swum against unaided.
      */
-    private static World playLevel2(boolean dash, double seconds) {
+    static World playLevel2(boolean dash, double seconds) {
         World w = Level.build(1);
         Player p = w.player;
         double dt = 1 / 60.0;
@@ -1023,6 +1030,7 @@ public final class CollisionTest {
                 w.climbUp = true;
             }
             w.step(dt);
+            afterRouteStep.accept(w);
         }
         return w;
     }
@@ -1163,7 +1171,7 @@ public final class CollisionTest {
      * last lava pit, then jump to the flag. With {@code switchForms} false the
      * player never toggles, so the first pit must kill.
      */
-    private static World playLevel4(boolean switchForms) {
+    static World playLevel4(boolean switchForms) {
         World w = Level.build(3);
         Player p = w.player;
         double dt = 1 / 60.0;
@@ -1193,6 +1201,7 @@ public final class CollisionTest {
                 pressed = false;
             }
             w.step(dt);
+            afterRouteStep.accept(w);
         }
         return w;
     }

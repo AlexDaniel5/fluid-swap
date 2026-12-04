@@ -87,6 +87,29 @@ public final class GamePanel extends JPanel {
     }
     private int menuHover = -1;
 
+    // Sound: the manager plays everything; GameAudio turns world events into
+    // sounds. The audio settings row lives on the level-select menu, and the
+    // same hotkeys work in-game (M mute, -/+ master, [/] effects), where a
+    // short toast confirms the change.
+    private final AudioManager audio;
+    private final GameAudio gameAudio;
+    private static final int SET_MASTER_DOWN = 0, SET_MASTER_UP = 1, SET_SFX_DOWN = 2,
+            SET_SFX_UP = 3, SET_MUTE = 4, SET_MASTER_BAR = 10, SET_SFX_BAR = 20;
+    private final Rectangle[] settingBtns = new Rectangle[5];
+    private final Rectangle[] masterSegs = new Rectangle[AudioManager.VOLUME_STEPS];
+    private final Rectangle[] sfxSegs = new Rectangle[AudioManager.VOLUME_STEPS];
+    {
+        for (int i = 0; i < settingBtns.length; i++) settingBtns[i] = new Rectangle();
+        for (int i = 0; i < masterSegs.length; i++) {
+            masterSegs[i] = new Rectangle();
+            sfxSegs[i] = new Rectangle();
+        }
+    }
+    private int settingHover = -1;
+    private static final double TOAST_TIME = 1.4;
+    private String toast;
+    private double toastTime;
+
     private static final class Droplet {
         double x, y, vx, vy, life, maxLife, size;
         boolean smoke; // void wisp from a dash: no gravity, drifts and fades
@@ -127,13 +150,22 @@ public final class GamePanel extends JPanel {
         setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
         setBackground(new Color(246, 245, 250));
         setFocusable(true);
+        audio = AudioManager.start();
+        gameAudio = new GameAudio(audio);
+        if (!inMenu) {
+            gameAudio.levelStarted(world);
+        }
 
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
                 int c = e.getKeyCode();
+                if (audioHotkey(c)) {
+                    return;
+                }
                 if (inMenu) {
                     int n = levelKey(c);
                     if (n >= 0 && n < Level.COUNT) {
+                        audio.play(Sfx.UI_SELECT);
                         loadLevel(n);
                     }
                     return;
@@ -155,15 +187,25 @@ public final class GamePanel extends JPanel {
             @Override public void mouseMoved(MouseEvent e) {
                 if (inMenu) {
                     int h = levelAt(e.getPoint());
-                    if (h != menuHover) {
+                    int sh = settingAt(e.getPoint());
+                    if (h != menuHover || sh != settingHover) {
+                        // Tick when the pointer arrives on a new control (bar
+                        // segments count as one control, so a drag along the bar
+                        // doesn't rattle).
+                        boolean newLevel = h >= 0 && h != menuHover;
+                        boolean newSetting = sh >= 0 && settingGroup(sh) != settingGroup(settingHover);
+                        if (newLevel || newSetting) audio.play(Sfx.UI_HOVER);
                         menuHover = h;
-                        setCursor(Cursor.getPredefinedCursor(h >= 0 ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+                        settingHover = sh;
+                        boolean hand = h >= 0 || sh >= 0;
+                        setCursor(Cursor.getPredefinedCursor(hand ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
                     }
                     return;
                 }
                 boolean hover = buttonReady() && overlayBtn.contains(e.getPoint());
                 if (hover != btnHover) {
                     btnHover = hover;
+                    if (hover) audio.play(Sfx.UI_HOVER);
                     setCursor(Cursor.getPredefinedCursor(hover ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
                 }
             }
@@ -171,7 +213,13 @@ public final class GamePanel extends JPanel {
                 if (inMenu) {
                     int n = levelAt(e.getPoint());
                     if (n >= 0) {
+                        audio.play(Sfx.UI_SELECT);
                         loadLevel(n);
+                        return;
+                    }
+                    int sh = settingAt(e.getPoint());
+                    if (sh >= 0) {
+                        applySetting(sh);
                     }
                     return;
                 }
@@ -233,11 +281,13 @@ public final class GamePanel extends JPanel {
      * level 1 after the last one); after an enemy death, retry this level.
      */
     private void playAgain() {
+        audio.play(Sfx.UI_SELECT);
         if (world.finished) {
             loadLevel(lastLevel() ? 0 : levelIndex + 1);
         } else {
             world.restart();
             resetRunState();
+            gameAudio.retried(world);
         }
     }
 
@@ -247,7 +297,9 @@ public final class GamePanel extends JPanel {
         world = Level.build(idx);
         blockSprites.clear();
         inMenu = false;
+        settingHover = -1;
         resetRunState();
+        gameAudio.levelStarted(world);
     }
 
     /** Clear per-run state (inputs, effects, camera) at the start of a level or retry. */
@@ -271,6 +323,7 @@ public final class GamePanel extends JPanel {
     }
 
     private void tick(double dt) {
+        toastTime = Math.max(0, toastTime - dt);
         if (inMenu) {
             frame++; // the menu backdrop keeps drifting
             repaint();
@@ -291,6 +344,7 @@ public final class GamePanel extends JPanel {
             respawnFade = Math.max(0, respawnFade - dt);
         }
         prevDead = world.dead;
+        gameAudio.update(world, lastLevel());
         updateDashFx(dt);
         updateSlamFx(dt);
         updateSplash(dt);
@@ -691,7 +745,7 @@ public final class GamePanel extends JPanel {
                 case AIR -> "AIR (medium)";
             };
             Color hud = new Color(104, 100, 128);
-            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E",
+            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E   Mute: M",
                     12, 22, 9, 2, hud, MARBLE_HI, false);
             String dash = p.dashing() ? "DASHING"
                     : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
@@ -705,6 +759,15 @@ public final class GamePanel extends JPanel {
                     + "   Form: " + form + "  [E to switch]",
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
+        drawToast(g2, viewW);
+    }
+
+    /** The in-game confirmation of an audio hotkey, fading out at the end. */
+    private void drawToast(Graphics2D g2, int viewW) {
+        if (toastTime <= 0 || toast == null) return;
+        int a = (int) (255 * Math.min(1.0, toastTime / 0.3));
+        pixelText(g2, toast, viewW / 2, 110, 10, 2, withAlpha(new Color(40, 36, 58), a),
+                withAlpha(MARBLE_HI, a), true);
     }
 
     // ------------------------------------------------------------------ menu
@@ -750,10 +813,16 @@ public final class GamePanel extends JPanel {
         }
         pixelText(g2, "Press 1-" + Level.COUNT + " or click a level", viewW / 2, y + bh + 60, 8, 2,
                 new Color(104, 100, 128), null, true);
+        drawAudioSettings(g2, viewW, y + bh + 96);
     }
 
     /** A chamfered pixel button with a centred numeral; lit gold when hovered. */
     private void drawNumberButton(Graphics2D g2, String label, Rectangle r, boolean hot) {
+        drawPixelButton(g2, label, r, hot, 16, 4);
+    }
+
+    /** A chamfered pixel button with centred pixel text; lit gold when hovered. */
+    private void drawPixelButton(Graphics2D g2, String label, Rectangle r, boolean hot, int size, int scale) {
         int bx = r.x, y = r.y, bw = r.width, bh = r.height;
         g2.setColor(OUTLINE);
         g2.fillRect(bx + PX, y, bw - 2 * PX, bh);
@@ -763,10 +832,146 @@ public final class GamePanel extends JPanel {
         g2.setColor(MARBLE_SHADE);
         g2.fillRect(bx + PX, y + bh - 2 * PX, bw - 2 * PX, PX);
 
-        int size = 16, scale = 4;
         int ascent = getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, size)).getAscent();
         pixelText(g2, label, bx + bw / 2, y + bh / 2 + ascent * scale / 2, size, scale,
                 new Color(40, 36, 58), null, true);
+    }
+
+    // --------------------------------------------------------- audio settings
+
+    /**
+     * The audio row under the level buttons: master and effects volume as
+     * ten-segment bars with -/+ buttons, and a sound on/off button. Lays out
+     * the hit rectangles as it draws (like the level buttons).
+     */
+    private void drawAudioSettings(Graphics2D g2, int viewW, int top) {
+        int bs = 36, segW = 12, segGap = 4, gap = 8, groupGap = 48, muteW = 176;
+        int labelScale = 2, labelSize = 8;
+        int barW = AudioManager.VOLUME_STEPS * segW + (AudioManager.VOLUME_STEPS - 1) * segGap;
+        String[] labels = {"MASTER", "EFFECTS"};
+        int[] labelW = new int[2];
+        int total = muteW + 2 * groupGap;
+        for (int i = 0; i < 2; i++) {
+            labelW[i] = pixelTextWidth(labels[i], labelSize, labelScale);
+            total += labelW[i] + gap + bs + gap + barW + gap + bs;
+        }
+        int x = (viewW - total) / 2 / PX * PX;
+        top = top / PX * PX;
+        Color ink = new Color(104, 100, 128);
+        int labelBase = top + bs / 2 + getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, labelSize))
+                .getAscent() * labelScale / 2;
+        for (int grp = 0; grp < 2; grp++) {
+            boolean master = grp == 0;
+            int step = master ? audio.masterStep() : audio.sfxStep();
+            Rectangle[] segs = master ? masterSegs : sfxSegs;
+            int down = master ? SET_MASTER_DOWN : SET_SFX_DOWN, up = master ? SET_MASTER_UP : SET_SFX_UP;
+            int bar = master ? SET_MASTER_BAR : SET_SFX_BAR;
+
+            pixelText(g2, labels[grp], x, labelBase, labelSize, labelScale, ink, null, false);
+            x += labelW[grp] + gap;
+            settingBtns[down].setBounds(x, top, bs, bs);
+            drawPixelButton(g2, "-", settingBtns[down], settingHover == down, 10, 2);
+            x += bs + gap;
+            boolean barHot = settingGroup(settingHover) == bar;
+            for (int i = 0; i < segs.length; i++) {
+                segs[i].setBounds(x + i * (segW + segGap), top, segW, bs);
+                int sy = top + 8, sh = bs - 16;
+                g2.setColor(OUTLINE);
+                g2.fillRect(segs[i].x, sy, segW, sh);
+                Color on = audio.muted() ? MARBLE_SHADE : barHot ? GOLD : GOLD_DARK;
+                g2.setColor(i < step ? on : MARBLE_HI);
+                g2.fillRect(segs[i].x + PX / 2, sy + PX / 2, segW - PX, sh - PX);
+            }
+            x += barW + gap;
+            settingBtns[up].setBounds(x, top, bs, bs);
+            drawPixelButton(g2, "+", settingBtns[up], settingHover == up, 10, 2);
+            x += bs + groupGap;
+        }
+        settingBtns[SET_MUTE].setBounds(x, top, muteW, bs);
+        drawPixelButton(g2, audio.muted() ? "SOUND: OFF" : "SOUND: ON", settingBtns[SET_MUTE],
+                settingHover == SET_MUTE, 8, 2);
+
+        pixelText(g2, "M mute    - / + master volume    [ / ] effects volume", viewW / 2, top + bs + 36,
+                8, 2, ink, null, true);
+    }
+
+    /** Width in screen px of {@link #pixelText} output. */
+    private int pixelTextWidth(String s, int size, int scale) {
+        return (getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, size)).stringWidth(s) + 2) * scale;
+    }
+
+    /** The audio control under {@code p} (a SET_* id, bar segments as BAR + index), or -1. */
+    private int settingAt(Point p) {
+        for (int i = 0; i < settingBtns.length; i++) {
+            if (settingBtns[i].contains(p)) return i;
+        }
+        for (int i = 0; i < masterSegs.length; i++) {
+            if (masterSegs[i].contains(p)) return SET_MASTER_BAR + i;
+            if (sfxSegs[i].contains(p)) return SET_SFX_BAR + i;
+        }
+        return -1;
+    }
+
+    /** Collapse a bar segment id to its bar, so the whole bar is one control. */
+    private static int settingGroup(int id) {
+        if (id >= SET_SFX_BAR) return SET_SFX_BAR;
+        if (id >= SET_MASTER_BAR) return SET_MASTER_BAR;
+        return id;
+    }
+
+    /** Audio hotkeys, available in the menu and in-game. True if handled. */
+    private boolean audioHotkey(int c) {
+        switch (c) {
+            case KeyEvent.VK_M -> applySetting(SET_MUTE);
+            case KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> applySetting(SET_MASTER_DOWN);
+            case KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> applySetting(SET_MASTER_UP);
+            case KeyEvent.VK_OPEN_BRACKET -> applySetting(SET_SFX_DOWN);
+            case KeyEvent.VK_CLOSE_BRACKET -> applySetting(SET_SFX_UP);
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Change an audio setting and give feedback: a tick pitched by the new
+     * level (so you hear the volume you picked), and a toast when in-game.
+     * Turning a volume up or down also unmutes, so the change is audible.
+     */
+    private void applySetting(int id) {
+        if (id == SET_MUTE) {
+            audio.setMuted(!audio.muted());
+            if (!audio.muted()) audio.play(Sfx.UI_TOGGLE);
+            showToast(audio.muted() ? "SOUND OFF" : "SOUND ON");
+            return;
+        }
+        boolean master = id == SET_MASTER_DOWN || id == SET_MASTER_UP || settingGroup(id) == SET_MASTER_BAR;
+        int old = master ? audio.masterStep() : audio.sfxStep(), step;
+        if (id == SET_MASTER_DOWN || id == SET_SFX_DOWN) {
+            step = old - 1;
+        } else if (id == SET_MASTER_UP || id == SET_SFX_UP) {
+            step = old + 1;
+        } else {
+            // Clicking a segment sets the bar to it; clicking the last lit one
+            // again turns it down one (so the first segment can reach zero).
+            int seg = id - settingGroup(id);
+            step = old == seg + 1 ? seg : seg + 1;
+        }
+        if (master) audio.setMasterStep(step); else audio.setSfxStep(step);
+        int now = master ? audio.masterStep() : audio.sfxStep();
+        audio.setMuted(false);
+        if (now != old) {
+            audio.play(Sfx.UI_ADJUST, 1.0, 0.8 + 0.04 * now);
+        }
+        showToast((master ? "MASTER VOLUME " : "EFFECTS VOLUME ") + now * 10 + "%");
+    }
+
+    /** Briefly confirm an audio change in-game (the menu shows the controls). */
+    private void showToast(String text) {
+        if (inMenu) return;
+        toast = text;
+        toastTime = TOAST_TIME;
     }
 
     // ------------------------------------------------------------ debug overlay

@@ -195,6 +195,24 @@ public final class World {
     public double waterExitNX, waterExitNY;
     public double waterExitVX, waterExitVY;
 
+    // More events for the view and the audio (counters, watched the same way):
+    // `jumps` counts land jumps; `landings` counts touching down after being
+    // airborne (not slam bounces, which have their own event), with the fall
+    // speed just before impact; `liquidEntries` counts plunging into the
+    // liquid your form swims in, with its kind and the entry speed;
+    // `respawns` counts every return to the spawn (auto-respawn or restart).
+    public int jumps = 0;
+    public int landings = 0;
+    public double landingSpeed;
+    public int liquidEntries = 0;
+    public Water.Kind liquidEntryKind;
+    public double liquidEntrySpeed;
+    public int respawns = 0;
+
+    /** What killed the player, set whenever {@link #dead} latches. */
+    public enum DeathCause { PIT, URCHIN, DOUSED, BOILED }
+    public DeathCause deathCause;
+
     public World(Player player) {
         this.player = player;
         this.spawnX = player.pos.x;
@@ -296,6 +314,7 @@ public final class World {
         }
 
         Player.Medium medium = player.medium();
+        boolean wasGrounded = player.onGround;
         if (player.dashing()) {
             // Mid-dash: a straight horizontal line. Gravity, swimming and
             // climbing are all suspended, and jump input is ignored.
@@ -336,6 +355,7 @@ public final class World {
             if (jumpRequested && player.onGround) {
                 player.vel.y = -JUMP_SPEED;
                 player.onGround = false;
+                jumps++;
             }
             jumpRequested = false;
             player.vel.y += GRAVITY * dt;
@@ -350,6 +370,7 @@ public final class World {
             player.vel.y += player.slamBoost;
         }
 
+        double fallSpeed = player.vel.y; // before the landing zeroes it
         // Integrate and collide in small substeps so fast motion can't tunnel.
         player.onGround = false;
         onPlatform = false;
@@ -383,6 +404,22 @@ public final class World {
                 if (player.slamBoost < SLAM_END_SPEED) {
                     endSlam();
                 }
+            }
+        }
+
+        // Touching down after being airborne (a slam's bounce clears onGround,
+        // so it isn't counted here).
+        if (player.onGround && !wasGrounded) {
+            landings++;
+            landingSpeed = Math.max(0, fallSpeed);
+        }
+        // Plunging into your own liquid from outside it.
+        if (!enteredStepInWater && player.inWater && !player.onWaterfall) {
+            Water w = deepestWater();
+            if (w != null) {
+                liquidEntries++;
+                liquidEntryKind = w.kind;
+                liquidEntrySpeed = Math.hypot(player.vel.x, player.vel.y);
             }
         }
 
@@ -422,12 +459,12 @@ public final class World {
             finishAnchorX = player.pos.x;
             finishAnchorY = player.pos.y;
         } else if (touchesUrchin()) {
-            die(true);
+            die(DeathCause.URCHIN);
         } else if (overlapsAny(hazards)) {
-            die(false);
+            die(DeathCause.PIT);
         } else if (touchesForeignLiquid()) {
             // The wrong element: water kills the fireball, lava kills the water ball.
-            die(false);
+            die(player.form == Player.Form.FIRE ? DeathCause.DOUSED : DeathCause.BOILED);
         }
     }
 
@@ -535,11 +572,12 @@ public final class World {
         player.vel.x = Math.max(-cap, Math.min(cap, player.vel.x));
     }
 
-    private void die(boolean byEnemy) {
+    private void die(DeathCause cause) {
         player.dashTime = 0;
         player.slamBoost = 0;
         dead = true;
-        killedByEnemy = byEnemy;
+        deathCause = cause;
+        killedByEnemy = cause == DeathCause.URCHIN;
         deathElapsed = 0;
         deathX = player.pos.x;
         deathY = player.pos.y;
@@ -593,6 +631,7 @@ public final class World {
 
     /** Return the player to the spawn point with cleared motion/medium state. */
     private void respawn() {
+        respawns++;
         dead = false;
         killedByEnemy = false;
         deathElapsed = 0;

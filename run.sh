@@ -3,7 +3,7 @@
 #   ./run.sh             -> compile + launch the game (level-select menu)
 #   ./run.sh lvl1        -> compile + launch straight into level 1 (lvl2, lvl3, ...)
 #   ./run.sh --debug     -> as above, with hitboxes drawn
-#   ./run.sh test        -> compile + run the headless collision tests
+#   ./run.sh test        -> compile + run the headless collision and audio tests
 set -e
 cd "$(dirname "$0")"
 
@@ -11,6 +11,7 @@ javac -d out src/fluidswap/*.java
 
 if [ "$1" = "test" ]; then
   java -cp out fluidswap.CollisionTest
+  java -cp out fluidswap.AudioTest
 else
   java -cp out fluidswap.Main "$@"
 fi
