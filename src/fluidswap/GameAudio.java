@@ -70,6 +70,16 @@ final class GameAudio {
         wasClinging = false;
     }
 
+    /** The game was paused: silence the waterfall rush, but remember the cling. */
+    void paused() {
+        audio.loop(Sfx.WATERFALL_LOOP, false);
+    }
+
+    /** The game resumed: bring the waterfall rush back if still clinging (no new grab). */
+    void resumed() {
+        if (wasClinging) audio.loop(Sfx.WATERFALL_LOOP, true);
+    }
+
     /** Play whatever happened during the last {@link World#step}. */
     void update(World w, boolean lastLevel) {
         ticks++;

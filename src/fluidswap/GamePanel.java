@@ -13,6 +13,8 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Polygon;
 import java.awt.RenderingHints;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
@@ -87,12 +89,34 @@ public final class GamePanel extends JPanel {
     }
     private int menuHover = -1;
 
+    // Pause menu (Esc in a level): Resume / Restart level / Level select, plus
+    // the same audio row as the level-select menu. The world doesn't step
+    // while it is open. Chosen with a click, or ↑/↓ and Enter.
+    private static final String[] PAUSE_ITEMS = {"Resume", "Restart level", "Level select"};
+    private static final int PAUSE_RESUME = 0, PAUSE_RESTART = 1, PAUSE_LEVELS = 2;
+    private boolean paused;
+    private final Rectangle[] pauseBtns = new Rectangle[PAUSE_ITEMS.length];
+    {
+        for (int i = 0; i < pauseBtns.length; i++) pauseBtns[i] = new Rectangle();
+    }
+    private int pauseSel; // highlighted item (keyboard and mouse share it)
+
+    // Fixed-timestep loop: the simulation always advances in STEP-sized ticks
+    // (the same 1/60 s the tests use), as many as real time calls for, so the
+    // game runs at the same speed whatever the timer's accuracy. A long stall
+    // (window drag, GC) is dropped rather than replayed all at once.
+    private static final double STEP = 1 / 60.0;
+    private static final int MAX_STEPS_PER_FRAME = 5;
+    private long lastNanos = -1;
+    private double accumulator;
+
     // Sound: the manager plays everything; GameAudio turns world events into
     // sounds. The audio settings row lives on the level-select menu, and the
     // same hotkeys work in-game (M mute, -/+ master, [/] effects), where a
     // short toast confirms the change.
     private final AudioManager audio;
     private final GameAudio gameAudio;
+    private final Settings settings;
     private static final int SET_MASTER_DOWN = 0, SET_MASTER_UP = 1, SET_SFX_DOWN = 2,
             SET_SFX_UP = 3, SET_MUTE = 4, SET_MASTER_BAR = 10, SET_SFX_BAR = 20;
     private final Rectangle[] settingBtns = new Rectangle[5];
@@ -151,6 +175,8 @@ public final class GamePanel extends JPanel {
         setBackground(new Color(246, 245, 250));
         setFocusable(true);
         audio = AudioManager.start();
+        settings = Settings.open();
+        settings.loadInto(audio);
         gameAudio = new GameAudio(audio);
         if (!inMenu) {
             gameAudio.levelStarted(world);
@@ -168,6 +194,14 @@ public final class GamePanel extends JPanel {
                         audio.play(Sfx.UI_SELECT);
                         loadLevel(n);
                     }
+                    return;
+                }
+                if (paused) {
+                    pauseKey(c);
+                    return;
+                }
+                if ((c == KeyEvent.VK_ESCAPE || c == KeyEvent.VK_P) && !world.finished) {
+                    setPaused(true);
                     return;
                 }
                 if ((c == KeyEvent.VK_ENTER || c == KeyEvent.VK_R) && buttonReady()) {
@@ -202,6 +236,21 @@ public final class GamePanel extends JPanel {
                     }
                     return;
                 }
+                if (paused) {
+                    int h = pauseAt(e.getPoint());
+                    int sh = settingAt(e.getPoint());
+                    if (h >= 0 && h != pauseSel) {
+                        audio.play(Sfx.UI_HOVER);
+                        pauseSel = h;
+                    }
+                    if (sh != settingHover) {
+                        if (sh >= 0 && settingGroup(sh) != settingGroup(settingHover)) audio.play(Sfx.UI_HOVER);
+                        settingHover = sh;
+                    }
+                    boolean hand = h >= 0 || sh >= 0;
+                    setCursor(Cursor.getPredefinedCursor(hand ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+                    return;
+                }
                 boolean hover = buttonReady() && overlayBtn.contains(e.getPoint());
                 if (hover != btnHover) {
                     btnHover = hover;
@@ -223,6 +272,18 @@ public final class GamePanel extends JPanel {
                     }
                     return;
                 }
+                if (paused) {
+                    int n = pauseAt(e.getPoint());
+                    if (n >= 0) {
+                        choosePause(n);
+                        return;
+                    }
+                    int sh = settingAt(e.getPoint());
+                    if (sh >= 0) {
+                        applySetting(sh);
+                    }
+                    return;
+                }
                 if (buttonReady() && overlayBtn.contains(e.getPoint())) {
                     playAgain();
                 }
@@ -231,9 +292,112 @@ public final class GamePanel extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
 
-        // ~60 FPS loop.
-        Timer timer = new Timer(16, e -> tick(16 / 1000.0));
+        // Clicking away from the window mid-level pauses it, so nothing
+        // happens to the player while you aren't looking.
+        addFocusListener(new FocusAdapter() {
+            @Override public void focusLost(FocusEvent e) {
+                if (!inMenu && !paused && !world.finished) setPaused(true);
+            }
+        });
+
+        // The timer only wakes the loop; frame() works out how many fixed
+        // steps real time calls for. Waking often keeps frames evenly spaced.
+        Timer timer = new Timer(2, e -> frame());
+        timer.setCoalesce(true);
         timer.start();
+    }
+
+    /** One wake of the loop: run the fixed steps real time calls for, then draw once. */
+    private void frame() {
+        long now = System.nanoTime();
+        if (lastNanos < 0) {
+            lastNanos = now;
+            return;
+        }
+        accumulator += (now - lastNanos) / 1e9;
+        lastNanos = now;
+        int steps = 0;
+        while (accumulator >= STEP && steps < MAX_STEPS_PER_FRAME) {
+            tick(STEP);
+            accumulator -= STEP;
+            steps++;
+        }
+        if (steps == MAX_STEPS_PER_FRAME) {
+            accumulator = Math.min(accumulator, STEP); // drop the rest of a long stall
+        }
+        if (steps > 0) {
+            repaint();
+        }
+    }
+
+    // ------------------------------------------------------------ pause menu
+
+    /** Open or close the pause menu. */
+    private void setPaused(boolean on) {
+        if (on == paused) return;
+        paused = on;
+        settingHover = -1;
+        setCursor(Cursor.getDefaultCursor());
+        if (on) {
+            pauseSel = PAUSE_RESUME;
+            // Drop held movement so nothing is stuck on when play resumes.
+            left = right = jump = down = false;
+            gameAudio.paused();
+            audio.play(Sfx.UI_TOGGLE);
+        } else {
+            gameAudio.resumed();
+        }
+        repaint();
+    }
+
+    /** Keys while paused: Esc/P resume, ↑/↓ choose, Enter/Space confirm, R restart. */
+    private void pauseKey(int c) {
+        int n = PAUSE_ITEMS.length;
+        switch (c) {
+            case KeyEvent.VK_ESCAPE, KeyEvent.VK_P -> choosePause(PAUSE_RESUME);
+            case KeyEvent.VK_R -> choosePause(PAUSE_RESTART);
+            case KeyEvent.VK_UP, KeyEvent.VK_W -> {
+                pauseSel = (pauseSel + n - 1) % n;
+                audio.play(Sfx.UI_HOVER);
+            }
+            case KeyEvent.VK_DOWN, KeyEvent.VK_S -> {
+                pauseSel = (pauseSel + 1) % n;
+                audio.play(Sfx.UI_HOVER);
+            }
+            case KeyEvent.VK_ENTER, KeyEvent.VK_SPACE -> choosePause(pauseSel);
+            default -> { }
+        }
+        repaint();
+    }
+
+    /** Act on a pause-menu item. */
+    private void choosePause(int item) {
+        audio.play(Sfx.UI_SELECT);
+        setPaused(false);
+        switch (item) {
+            case PAUSE_RESTART -> {
+                world.restart();
+                resetRunState();
+                gameAudio.retried(world);
+            }
+            case PAUSE_LEVELS -> {
+                gameAudio.leftGameplay();
+                audio.stop(Sfx.DIED_TOLL, 350);
+                inMenu = true;
+                menuHover = -1;
+                settingHover = -1;
+                setCursor(Cursor.getDefaultCursor());
+            }
+            default -> { }
+        }
+    }
+
+    /** Index of the pause-menu button under {@code p}, or -1. */
+    private int pauseAt(Point p) {
+        for (int i = 0; i < pauseBtns.length; i++) {
+            if (pauseBtns[i].contains(p)) return i;
+        }
+        return -1;
     }
 
     private void setKey(int code, boolean down) {
@@ -326,8 +490,10 @@ public final class GamePanel extends JPanel {
         toastTime = Math.max(0, toastTime - dt);
         if (inMenu) {
             frame++; // the menu backdrop keeps drifting
-            repaint();
             return;
+        }
+        if (paused) {
+            return; // the world and its effects hold still
         }
         world.moveDir = (right ? 1 : 0) - (left ? 1 : 0);
         if (jump) {
@@ -350,7 +516,6 @@ public final class GamePanel extends JPanel {
         updateSplash(dt);
         updateCamera(dt);
         frame++;
-        repaint();
     }
 
     /** Puff of smoke when a dash starts; afterimages while it runs; age them. */
@@ -745,7 +910,7 @@ public final class GamePanel extends JPanel {
                 case AIR -> "AIR (medium)";
             };
             Color hud = new Color(104, 100, 128);
-            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E   Mute: M",
+            pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E   Pause: Esc   Mute: M",
                     12, 22, 9, 2, hud, MARBLE_HI, false);
             String dash = p.dashing() ? "DASHING"
                     : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
@@ -760,6 +925,32 @@ public final class GamePanel extends JPanel {
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
         drawToast(g2, viewW);
+        if (paused) {
+            drawPauseOverlay(g2, viewW, viewH);
+        }
+    }
+
+    /** The pause menu: dim the frozen scene, then the title, buttons and audio row. */
+    private void drawPauseOverlay(Graphics2D g2, int viewW, int viewH) {
+        g2.setColor(withAlpha(VOID, 170));
+        g2.fillRect(0, 0, viewW, viewH);
+        int scale = Math.max(4, viewW / 200);
+        int ty = viewH / 4;
+        pixelText(g2, "PAUSED", viewW / 2, ty, 18, scale, MARBLE_HI, VOID_EDGE, true);
+        pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex), viewW / 2, ty + 36,
+                10, 2, MARBLE_SHADE, null, true);
+
+        int bw = 320, bh = 52, gap = 16;
+        int bx = (viewW / 2 - bw / 2) / PX * PX;
+        int y = (ty + 72) / PX * PX;
+        for (int i = 0; i < PAUSE_ITEMS.length; i++) {
+            pauseBtns[i].setBounds(bx, y + i * (bh + gap), bw, bh);
+            drawPixelButton(g2, PAUSE_ITEMS[i], pauseBtns[i], i == pauseSel, 12, 2);
+        }
+        int below = y + PAUSE_ITEMS.length * (bh + gap);
+        pixelText(g2, "Esc resume    ↑/↓ + Enter choose    R restart", viewW / 2, below + 24,
+                8, 2, MARBLE_SHADE, null, true);
+        drawAudioSettings(g2, viewW, below + 56, MARBLE_SHADE);
     }
 
     /** The in-game confirmation of an audio hotkey, fading out at the end. */
@@ -813,7 +1004,7 @@ public final class GamePanel extends JPanel {
         }
         pixelText(g2, "Press 1-" + Level.COUNT + " or click a level", viewW / 2, y + bh + 60, 8, 2,
                 new Color(104, 100, 128), null, true);
-        drawAudioSettings(g2, viewW, y + bh + 96);
+        drawAudioSettings(g2, viewW, y + bh + 96, new Color(104, 100, 128));
     }
 
     /** A chamfered pixel button with a centred numeral; lit gold when hovered. */
@@ -844,7 +1035,7 @@ public final class GamePanel extends JPanel {
      * ten-segment bars with -/+ buttons, and a sound on/off button. Lays out
      * the hit rectangles as it draws (like the level buttons).
      */
-    private void drawAudioSettings(Graphics2D g2, int viewW, int top) {
+    private void drawAudioSettings(Graphics2D g2, int viewW, int top, Color ink) {
         int bs = 36, segW = 12, segGap = 4, gap = 8, groupGap = 48, muteW = 176;
         int labelScale = 2, labelSize = 8;
         int barW = AudioManager.VOLUME_STEPS * segW + (AudioManager.VOLUME_STEPS - 1) * segGap;
@@ -857,7 +1048,6 @@ public final class GamePanel extends JPanel {
         }
         int x = (viewW - total) / 2 / PX * PX;
         top = top / PX * PX;
-        Color ink = new Color(104, 100, 128);
         int labelBase = top + bs / 2 + getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, labelSize))
                 .getAscent() * labelScale / 2;
         for (int grp = 0; grp < 2; grp++) {
@@ -944,6 +1134,7 @@ public final class GamePanel extends JPanel {
             audio.setMuted(!audio.muted());
             if (!audio.muted()) audio.play(Sfx.UI_TOGGLE);
             showToast(audio.muted() ? "SOUND OFF" : "SOUND ON");
+            settings.saveFrom(audio);
             return;
         }
         boolean master = id == SET_MASTER_DOWN || id == SET_MASTER_UP || settingGroup(id) == SET_MASTER_BAR;
@@ -965,11 +1156,12 @@ public final class GamePanel extends JPanel {
             audio.play(Sfx.UI_ADJUST, 1.0, 0.8 + 0.04 * now);
         }
         showToast((master ? "MASTER VOLUME " : "EFFECTS VOLUME ") + now * 10 + "%");
+        settings.saveFrom(audio);
     }
 
     /** Briefly confirm an audio change in-game (the menu shows the controls). */
     private void showToast(String text) {
-        if (inMenu) return;
+        if (inMenu || paused) return;
         toast = text;
         toastTime = TOAST_TIME;
     }

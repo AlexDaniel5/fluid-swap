@@ -143,8 +143,20 @@ java -cp out fluidswap.AudioTest           # audio tests (no sound device needed
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
 climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
-**T** to ground slam, **E** to switch form. Audio: **M** mute, **- / +**
-master volume, **[ / ]** effects volume (menu or in-game).
+**T** to ground slam, **E** to switch form, **Esc** (or **P**) to pause.
+Audio: **M** mute, **- / +** master volume, **[ / ]** effects volume (menu or
+in-game).
+
+**Pause menu.** Esc opens it mid-level, and so does clicking away from the
+window. The world freezes, and the menu offers **Resume**, **Restart level**
+and **Level select**, plus the same audio row as the level-select menu. Click a
+button, or use ↑/↓ and Enter. Esc resumes and R restarts.
+
+**Game loop.** `GamePanel` advances the world in fixed 1/60 s steps (the same
+step the tests use), running as many as real time calls for. The game runs at
+the same speed on every machine, even when the Swing timer fires late. After a
+long stall, such as dragging the window, it skips the lost time instead of
+running it all at once.
 
 ## Sound
 
@@ -181,8 +193,11 @@ tick, the same way the particle effects do, and plays each event once.
 **Settings.** The level-select menu has an audio row: master and effects
 volume (ten steps each, with -/+ buttons or click a segment) and a sound on/off
 button. The hotkeys above work in-game too, where a short message confirms
-the change. Settings last for the session; they aren't saved, since the game
-has no settings storage.
+the change, and the pause menu has the same row. Settings are saved as you
+change them (`Settings.java`, using Java's built-in `Preferences`: a small
+file under `~/.java/.userPrefs/fluidswap` on Linux and macOS, the registry on
+Windows) and restored on the next launch. If they can't be saved, the game
+prints one line and keeps them for the session.
 
 **No sound?** If Java finds no audio device, the game prints one line
 (`[audio] No sound output device available…`) and runs silently. A missing
@@ -279,7 +294,8 @@ pointing downstream.
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
 | `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
-| `GamePanel.java` / `Main.java` | Swing window, game loop, rendering |
+| `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
+| `Settings.java` | saves and restores the audio settings between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
 | `AudioManager.java` | loads and mixes sounds, volume/mute, graceful failure |
