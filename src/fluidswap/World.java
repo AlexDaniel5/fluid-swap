@@ -117,6 +117,12 @@ public final class World {
     // most this far below its line on the previous substep (absorbs float error).
     public static final double PLATFORM_LANDING_TOLERANCE = 1.0; // px
 
+    // Forgiving jumps. Coyote time: a jump still works for a moment after
+    // walking off a ledge. Jump buffering: a jump pressed just before landing
+    // fires on touchdown instead of being lost.
+    public static final double COYOTE_TIME = 0.08;  // s after leaving the ground
+    public static final double JUMP_BUFFER = 0.10;  // s a jump press is remembered
+
     public final Player player;
     public final List<Block> blocks = new ArrayList<>();
     public final List<Water> waters = new ArrayList<>();
@@ -145,7 +151,9 @@ public final class World {
 
     // Input intent, set by the controller each frame.
     public double moveDir = 0;       // -1 left, +1 right, 0 none
-    public boolean jumpRequested = false;
+    public boolean jumpRequested = false; // jump pressed or held (buffered for JUMP_BUFFER)
+    private double coyoteTimer;  // > 0: recently grounded, a jump still works
+    private double jumpBuffer;   // > 0: a recent jump press is waiting to fire
     public boolean climbUp = false;  // up/jump key held (climb a waterfall)
     public boolean climbDown = false; // down key held (descend a waterfall)
     public boolean dashRequested = false; // dash key pressed (one-shot, like a jump)
@@ -256,6 +264,7 @@ public final class World {
             finishElapsed += dt;
             moveDir = 0;
             jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
+            jumpBuffer = coyoteTimer = 0;
             player.dashTime = 0;
             player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
@@ -272,6 +281,7 @@ public final class World {
             deathElapsed += dt;
             moveDir = 0;
             jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
+            jumpBuffer = coyoteTimer = 0;
             player.dashTime = 0;
             player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
@@ -282,6 +292,11 @@ public final class World {
             }
             return;
         }
+
+        // Remember a jump press for a moment, so one made just before landing
+        // (or between two steps) still fires.
+        jumpBuffer = jumpRequested ? JUMP_BUFFER : Math.max(0, jumpBuffer - dt);
+        jumpRequested = false;
 
         // E toggles the form. It is applied before the medium is read, so the
         // new form swims (or drowns) from this very step on.
@@ -321,7 +336,6 @@ public final class World {
             player.vel.x = player.facing * DASH_SPEED;
             player.vel.y = 0;
             player.onGround = false;
-            jumpRequested = false;
         } else if (medium == Player.Medium.WATERFALL) {
             // Cling to the rushing water: climb slowly up/down, or slip gently.
             // Gravity is ignored while clinging.
@@ -333,7 +347,7 @@ public final class World {
                 player.vel.y = WATERFALL_SLIP;
             }
             player.onGround = false;
-            jumpRequested = false;
+            jumpBuffer = coyoteTimer = 0;
         } else if (medium == Player.Medium.WATER) {
             // Swimming. Holding up/down eases the vertical velocity toward a
             // target ascent/dive speed at a fixed acceleration, so reversing
@@ -349,15 +363,16 @@ public final class World {
                 player.vel.y += GRAVITY * WATER_GRAVITY_SCALE * dt;
                 player.vel.y += (flowY - player.vel.y) * Math.min(1.0, WATER_DRAG * dt);
             }
-            jumpRequested = false;
+            jumpBuffer = coyoteTimer = 0; // the surface burst is how you leave water
         } else {
-            // On land/air: a jump is a single impulse off the ground.
-            if (jumpRequested && player.onGround) {
+            // On land/air: a jump is a single impulse off the ground, or off
+            // the ledge just walked off (coyote time).
+            if (jumpBuffer > 0 && (player.onGround || coyoteTimer > 0)) {
                 player.vel.y = -JUMP_SPEED;
                 player.onGround = false;
+                jumpBuffer = coyoteTimer = 0;
                 jumps++;
             }
-            jumpRequested = false;
             player.vel.y += GRAVITY * dt;
         }
         player.vel.y = Math.min(player.vel.y, MAX_FALL_SPEED);
@@ -449,6 +464,10 @@ public final class World {
             recordWaterExit(startWater);
         }
 
+        // Standing on something refills coyote time; in the air it runs out.
+        // (A slam's bounce leaves onGround false, so it grants none.)
+        coyoteTimer = player.onGround ? COYOTE_TIME : Math.max(0, coyoteTimer - dt);
+
         // Reaching the goal completes the level (latched; triggers once) — but
         // only once the player has actually landed on the finish platform, so
         // "LEVEL COMPLETE!" waits until they hit the ground, not mid-jump.
@@ -504,7 +523,7 @@ public final class World {
             player.slamBoost = SLAM_SPEED;
             player.vel.y = Math.max(0, player.vel.y); // kill any rise: straight down
             player.slamReady = false;
-            jumpRequested = false;
+            jumpBuffer = coyoteTimer = 0;
             slams++;
         }
         slamRequested = false;
@@ -629,9 +648,25 @@ public final class World {
         respawn();
     }
 
+    /**
+     * True when pressing E right here would be fatal: the other form would be
+     * inside a liquid it can't survive (in practice, swimming or clinging in
+     * your own liquid). The view uses it to warn before the switch.
+     */
+    public boolean formSwitchUnsafe() {
+        Water.Kind other = player.swimsIn() == Water.Kind.WATER ? Water.Kind.LAVA : Water.Kind.WATER;
+        for (Water w : waters) {
+            if (w.kind != other && Collision.intersects(player, w)) {
+                return true;
+            }
+        }
+        return player.form == Player.Form.WATER && overlapsAny(waterfalls);
+    }
+
     /** Return the player to the spawn point with cleared motion/medium state. */
     private void respawn() {
         respawns++;
+        jumpBuffer = coyoteTimer = 0;
         dead = false;
         killedByEnemy = false;
         deathElapsed = 0;

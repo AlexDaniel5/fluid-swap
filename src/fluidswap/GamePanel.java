@@ -149,6 +149,15 @@ public final class GamePanel extends JPanel {
     // vertical streak; an impact leaves a flat shockwave spreading along the
     // floor ({x, y, life, wet}) and a kick of marble dust / water.
     private static final double SHOCK_LIFE = 0.35;
+
+    // Impact feedback (view-layer only). Hit-stop freezes the world for a few
+    // frames on a big hit so it lands; screen shake jolts the camera and eases
+    // off. Shake offsets are rolled once per tick and snapped to the art grid
+    // with the camera, so the pixel art stays crisp.
+    private double hitStop;              // seconds left of the freeze
+    private double shakeTime, shakeDur;  // seconds left / total of the current shake
+    private double shakeMag;             // peak offset in world px
+    private double shakeX, shakeY;       // this tick's offset
     private final List<double[]> shocks = new ArrayList<>();
     private int seenSlams, seenSlamBounces;
 
@@ -404,7 +413,14 @@ public final class GamePanel extends JPanel {
         switch (code) {
             case KeyEvent.VK_LEFT, KeyEvent.VK_A -> left = down;
             case KeyEvent.VK_RIGHT, KeyEvent.VK_D -> right = down;
-            case KeyEvent.VK_SPACE, KeyEvent.VK_UP, KeyEvent.VK_W -> jump = down;
+            case KeyEvent.VK_SPACE, KeyEvent.VK_UP, KeyEvent.VK_W -> {
+                // Latch the press itself, so a tap that starts and ends
+                // between two steps still jumps (World buffers it briefly).
+                if (down && !jump) {
+                    world.jumpRequested = true;
+                }
+                jump = down;
+            }
             case KeyEvent.VK_DOWN, KeyEvent.VK_S -> this.down = down;
             case KeyEvent.VK_F -> {
                 if (down && !dashHeld) {
@@ -481,6 +497,7 @@ public final class GamePanel extends JPanel {
         prevDead = false;
         respawnFade = RESPAWN_FADE; // fade in at the spawn like a respawn
         camInit = false;            // snap the camera back to the start
+        hitStop = shakeTime = shakeX = shakeY = 0;
         btnHover = false;
         setCursor(Cursor.getDefaultCursor());
         requestFocusInWindow();
@@ -495,6 +512,11 @@ public final class GamePanel extends JPanel {
         if (paused) {
             return; // the world and its effects hold still
         }
+        updateShake(dt);
+        if (hitStop > 0) {
+            hitStop = Math.max(0, hitStop - dt); // frozen on the impact frame
+            return;
+        }
         world.moveDir = (right ? 1 : 0) - (left ? 1 : 0);
         if (jump) {
             world.jumpRequested = true;
@@ -505,6 +527,13 @@ public final class GamePanel extends JPanel {
         world.step(dt);
         if (wasDead && !world.dead) {
             respawnFade = RESPAWN_FADE; // just respawned: fade back in from dark
+        }
+        if (!wasDead && world.dead) {
+            if (world.deathCause == World.DeathCause.PIT) {
+                shake(4, 0.25); // a fall into the void: just a shudder
+            } else {
+                impact(0.10, 9, 0.35); // pricked, doused or boiled: a sharp hit
+            }
         }
         if (respawnFade > 0) {
             respawnFade = Math.max(0, respawnFade - dt);
@@ -585,6 +614,7 @@ public final class GamePanel extends JPanel {
             seenSlamBounces = world.slamBounces;
             boolean wet = world.slamBounceInWater;
             double x = world.slamBounceX, y = world.slamBounceY;
+            if (wet) impact(0.03, 3, 0.15); else impact(0.05, 7, 0.25);
             shocks.add(new double[] {x, y, SHOCK_LIFE, wet ? 1 : 0});
             int count = wet ? 10 : 20;
             for (int i = 0; i < count; i++) {
@@ -611,12 +641,41 @@ public final class GamePanel extends JPanel {
         if (world.blocksBroken != seenBlocksBroken) {
             seenBlocksBroken = world.blocksBroken;
             smashFx(world.lastBrokenBlock);
+            impact(0.07, 10, 0.3);
         }
         for (Iterator<double[]> it = shocks.iterator(); it.hasNext(); ) {
             double[] sh = it.next();
             sh[2] -= dt;
             if (sh[2] <= 0) it.remove();
         }
+    }
+
+    /** A big hit: freeze for {@code stop} seconds and shake the camera. */
+    private void impact(double stop, double mag, double dur) {
+        hitStop = Math.max(hitStop, stop);
+        shake(mag, dur);
+    }
+
+    /** Start a camera shake of {@code mag} world px easing out over {@code dur} s (the stronger shake wins). */
+    private void shake(double mag, double dur) {
+        double now = shakeTime > 0 ? shakeMag * (shakeTime / shakeDur) * (shakeTime / shakeDur) : 0;
+        if (mag >= now) {
+            shakeMag = mag;
+            shakeTime = shakeDur = dur;
+        }
+    }
+
+    /** Roll this tick's shake offset; it fades out quadratically. */
+    private void updateShake(double dt) {
+        if (shakeTime <= 0) {
+            shakeX = shakeY = 0;
+            return;
+        }
+        double k = shakeTime / shakeDur;
+        double amp = shakeMag * k * k;
+        shakeX = (fx.nextDouble() * 2 - 1) * amp;
+        shakeY = (fx.nextDouble() * 2 - 1) * amp;
+        shakeTime = Math.max(0, shakeTime - dt);
     }
 
     /** A cracked slab bursts: marble chunks rain down across its width, plus dust. */
@@ -821,8 +880,8 @@ public final class GamePanel extends JPanel {
         }
 
         // Camera snapped to the art-pixel grid so nothing shimmers as it scrolls.
-        int camGX = (int) Math.round(camX / PX);
-        int camGY = (int) Math.round(camY / PX);
+        int camGX = (int) Math.round((camX + shakeX) / PX);
+        int camGY = (int) Math.round((camY + shakeY) / PX);
 
         Graphics2D c = canvas.createGraphics();
         c.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
@@ -868,6 +927,9 @@ public final class GamePanel extends JPanel {
         drawGhosts(c, p);
         if (!world.dead) {
             drawPlayer(c, p);
+            if (!world.finished && world.formSwitchUnsafe()) {
+                drawSwitchWarning(c, p);
+            }
         } else {
             drawDeathBurst(c);
         }
@@ -920,8 +982,9 @@ public final class GamePanel extends JPanel {
                     + "   dash: " + dash + "   slam: " + slam,
                     12, 44, 9, 2, hud, MARBLE_HI, false);
             String form = p.form == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
+            String swap = world.formSwitchUnsafe() ? "[E: UNSAFE here]" : "[E to switch]";
             pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
-                    + "   Form: " + form + "  [E to switch]",
+                    + "   Form: " + form + "  " + swap,
                     12, 66, 9, 2, hud, MARBLE_HI, false);
         }
         drawToast(g2, viewW);
@@ -1770,6 +1833,23 @@ public final class GamePanel extends JPanel {
         g.setColor(fire ? FIRE_GLINT : WATER_GLINT);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2 - 1, 2, 1);
         g.fillRect(ix - ir / 2 - 1, iy - ir / 2, 1, 1);
+    }
+
+    /**
+     * Warn that pressing E here would be fatal: a dotted ring around the orb in
+     * the other form's colour, pulsing slowly (on two-thirds of the time).
+     */
+    private void drawSwitchWarning(Graphics2D g, Player p) {
+        if ((frame / 10) % 3 == 2) return;
+        boolean fire = p.form == Player.Form.FIRE;
+        g.setColor(fire ? WATER_EDGE : FIRE_EDGE); // the form that would die here
+        double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX + 2.5;
+        int dots = 12;
+        double spin = frame * 0.03;
+        for (int i = 0; i < dots; i++) {
+            double a = spin + i * 2 * Math.PI / dots;
+            g.fillRect((int) Math.floor(cx + Math.cos(a) * r), (int) Math.floor(cy + Math.sin(a) * r), 1, 1);
+        }
     }
 
     /**

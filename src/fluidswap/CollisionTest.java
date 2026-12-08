@@ -84,6 +84,12 @@ public final class CollisionTest {
         testRespawnResetsForm();
         testLevel4IsBeatable();
         testLevel4NeedsTheRightForms();
+        testCoyoteJumpJustAfterLedge();
+        testNoCoyoteJumpLongAfterLedge();
+        testNoDoubleJumpFromCoyote();
+        testJumpBufferedBeforeLanding();
+        testJumpTooEarlyIsNotBuffered();
+        testFormSwitchUnsafeOnlyInOwnLiquid();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -1239,5 +1245,87 @@ public final class CollisionTest {
 
     private static double round(double v) {
         return Math.round(v * 100) / 100.0;
+    }
+
+    // --- forgiving jumps -------------------------------------------------
+
+    /** A ledge (top at y=500, right edge at x=300) with the player walking off it to the right. */
+    private static World walkOffLedge(Player p) {
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 300, 100, Block.Type.SOLID));
+        simulate(w, 1.0); // settle on the ledge
+        w.moveDir = 1;
+        double dt = 1 / 60.0;
+        while (p.onGround) w.step(dt); // walk until the first airborne step
+        return w;
+    }
+
+    private static void testCoyoteJumpJustAfterLedge() {
+        Player p = new Player(250, 400, 20);
+        World w = walkOffLedge(p);
+        w.step(1 / 60.0); // two steps past the edge, inside COYOTE_TIME
+        int jumps = w.jumps;
+        w.jumpRequested = true;
+        w.step(1 / 60.0);
+        check("a jump just after walking off a ledge still fires (coyote time)",
+                w.jumps == jumps + 1 && p.vel.y < -World.JUMP_SPEED * 0.9);
+    }
+
+    private static void testNoCoyoteJumpLongAfterLedge() {
+        Player p = new Player(250, 400, 20);
+        World w = walkOffLedge(p);
+        simulate(w, World.COYOTE_TIME + 0.1);
+        int jumps = w.jumps;
+        w.jumpRequested = true;
+        w.step(1 / 60.0);
+        check("no jump once coyote time has run out", w.jumps == jumps && p.vel.y > 0);
+    }
+
+    private static void testNoDoubleJumpFromCoyote() {
+        Player p = new Player(100, 400, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 400, 100, Block.Type.SOLID));
+        simulate(w, 1.0);
+        w.jumpRequested = true;
+        w.step(1 / 60.0);
+        int jumps = w.jumps;
+        w.step(1 / 60.0);
+        w.jumpRequested = true; // a second press right after leaving the ground
+        w.step(1 / 60.0);
+        check("coyote time doesn't give a second jump after a jump", w.jumps == jumps);
+    }
+
+    private static void testJumpBufferedBeforeLanding() {
+        Player p = new Player(100, 300, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 400, 100, Block.Type.SOLID));
+        double dt = 1 / 60.0;
+        // Fall until a few steps above the floor, then press (and release) jump once.
+        while (p.bottom() + p.vel.y * dt * 3 < 500) w.step(dt);
+        int jumps = w.jumps;
+        w.jumpRequested = true;
+        simulate(w, World.JUMP_BUFFER);
+        check("a jump pressed just before landing fires on touchdown (buffered)", w.jumps == jumps + 1);
+    }
+
+    private static void testJumpTooEarlyIsNotBuffered() {
+        Player p = new Player(100, 0, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 500, 400, 100, Block.Type.SOLID));
+        w.step(1 / 60.0);
+        w.jumpRequested = true; // pressed long before landing
+        simulate(w, 2.0);
+        check("a jump pressed well before landing is dropped", w.jumps == 0 && p.onGround);
+    }
+
+    private static void testFormSwitchUnsafeOnlyInOwnLiquid() {
+        Player p = new Player(100, 100, 20);
+        World w = new World(p);
+        w.addWater(new Water(0, 0, 200, 200));
+        w.addBlock(new Block(0, 400, 600, 100, Block.Type.SOLID));
+        check("in water, switching the water ball to fire is flagged unsafe", w.formSwitchUnsafe());
+        p.pos.x = 400;
+        p.pos.y = 300;
+        check("on dry ground, switching is safe", !w.formSwitchUnsafe());
     }
 }

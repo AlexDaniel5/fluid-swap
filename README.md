@@ -222,6 +222,34 @@ The forms differ only in how they look and which liquid they survive. Their
 size, movement, dash and slam are identical. A death uses the same respawn as
 every other hazard, and that respawn returns you to the water ball.
 Switching into the wrong liquid, even while already inside it, is fatal.
+When a switch right where you are would kill you, a dotted ring in the other
+form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
+(`World.formSwitchUnsafe()`).
+
+## Game feel
+
+**Forgiving jumps** (`World`):
+- **Coyote time.** For `COYOTE_TIME = 0.08` s after walking off a ledge, a
+  jump still works as if you were standing on it. Jumping uses it up, so it
+  never gives a second jump, and a slam's bounce doesn't grant it.
+- **Jump buffering.** A jump pressed up to `JUMP_BUFFER = 0.10` s before
+  landing fires on touchdown instead of being lost. The view also latches each
+  key press, so a tap shorter than one frame still counts.
+
+**Impacts** (`GamePanel`, view only, so `World` and the tests are unaffected).
+Big hits freeze the world for a few frames (hit-stop) and shake the camera,
+easing out:
+
+| Event | Hit-stop | Shake |
+|-------|----------|-------|
+| Slam on a floor | 0.05 s | 7 px |
+| Slam on a pool floor | 0.03 s | 3 px |
+| Cracked slab smashed | 0.07 s | 10 px |
+| Urchin, doused or boiled | 0.10 s | 9 px |
+| Fall into the pit | none | 4 px |
+
+The shake is snapped to the art-pixel grid along with the camera, so the
+pixel art stays crisp.
 
 ## Dash
 
