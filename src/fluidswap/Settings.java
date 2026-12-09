@@ -1,26 +1,39 @@
 package fluidswap;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
- * Saves the audio settings (master and effects volume, mute) between runs,
+ * Saves the audio settings (master and effects volume, mute) and each
+ * level's best time between runs,
  * using the JDK's built-in {@link Preferences} store, so there are no files
  * or dependencies to manage. On Linux and macOS that is a small XML file
  * under {@code ~/.java/.userPrefs}; on Windows, the registry.
  *
  * <p>Storage is best-effort: if the store can't be read or written, the
- * game prints one line and carries on with the defaults for this session.
+ * game prints one line and carries on with the defaults for this session
+ * (best times are still kept in memory until the game closes).
  */
 final class Settings {
     private static final String MASTER = "audio.master";
     private static final String SFX = "audio.sfx";
     private static final String MUTED = "audio.muted";
+    private static final String BEST = "best.lvl"; // + level number (1-based), in ms
+
+    /** Best times in ms by 0-based level, so they work this session even without a store. */
+    private final Map<Integer, Long> bestMs = new HashMap<>();
 
     private final Preferences prefs;
     private boolean warned;
 
     private Settings(Preferences prefs) {
         this.prefs = prefs;
+    }
+
+    /** Settings kept in memory only (nothing read or saved): for tests. */
+    static Settings memoryOnly() {
+        return new Settings(null);
     }
 
     /** The settings store for this user, or one that stores nothing if none is available. */
@@ -56,6 +69,50 @@ final class Settings {
         } catch (Exception e) {
             warn();
         }
+    }
+
+    /** The best time for level {@code index} (0-based) in seconds, or -1 if it has never been finished. */
+    double bestTime(int index) {
+        Long ms = bestMs.get(index);
+        if (ms == null && prefs != null) {
+            try {
+                long stored = prefs.getLong(BEST + (index + 1), -1);
+                if (stored > 0) ms = stored;
+            } catch (RuntimeException e) {
+                warn();
+            }
+            if (ms != null) bestMs.put(index, ms);
+        }
+        return ms == null ? -1 : ms / 1000.0;
+    }
+
+    /**
+     * Record a finished run of level {@code index} (0-based) taking {@code seconds}.
+     * Saves and returns true if it beats the best time (or is the first finish).
+     */
+    boolean recordTime(int index, double seconds) {
+        long ms = Math.max(1, Math.round(seconds * 1000));
+        double best = bestTime(index);
+        if (best >= 0 && ms >= Math.round(best * 1000)) {
+            return false;
+        }
+        bestMs.put(index, ms);
+        if (prefs != null) {
+            try {
+                prefs.putLong(BEST + (index + 1), ms);
+                prefs.flush();
+            } catch (Exception e) {
+                warn();
+            }
+        }
+        return true;
+    }
+
+    /** A time in seconds as {@code m:ss.cc}, or {@code -:--.--} when negative (no time yet). */
+    static String formatTime(double seconds) {
+        if (seconds < 0) return "-:--.--";
+        long cs = Math.round(seconds * 100);
+        return String.format("%d:%02d.%02d", cs / 6000, (cs / 100) % 60, cs % 100);
     }
 
     private void warn() {

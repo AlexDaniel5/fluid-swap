@@ -226,6 +226,29 @@ When a switch right where you are would kill you, a dotted ring in the other
 form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
 (`World.formSwitchUnsafe()`).
 
+## Level timer & best times
+
+Every level is timed, for speedrunning. `World.levelTime` counts play time
+from the moment the level starts:
+- It stops when you land on the flag.
+- It keeps running through a death and respawn, so dying costs time.
+- **Restart level** (pause menu) and **Retry** (after an urchin) reset it to zero.
+- Pausing and the hit-stop freezes don't count, since the timer only
+  advances when the world steps.
+
+The HUD shows the running time top-right, with the level's best under it.
+The victory screen shows the run's time and either **NEW BEST!** (with the old
+time) or the best and how far behind it you were. The level-select menu shows
+each level's best under its button, and the pause menu shows the current time
+and best.
+
+Best times are saved per level (in milliseconds, keyed by level number) in the
+same `Preferences` store as the audio settings, by `Settings.recordTime`. If
+the store isn't available, bests last until the game closes. They're keyed by
+level number, so after changing a level's layout its old best no longer
+compares like-for-like. To clear them all on Linux or macOS, delete
+`~/.java/.userPrefs/fluidswap` (this also resets the audio settings).
+
 ## Game feel
 
 **Forgiving jumps** (`World`):
@@ -323,7 +346,7 @@ pointing downstream.
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
 | `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
 | `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
-| `Settings.java` | saves and restores the audio settings between runs |
+| `Settings.java` | saves and restores the audio settings and best times between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
 | `AudioManager.java` | loads and mixes sounds, volume/mute, graceful failure |

@@ -90,6 +90,10 @@ public final class CollisionTest {
         testJumpBufferedBeforeLanding();
         testJumpTooEarlyIsNotBuffered();
         testFormSwitchUnsafeOnlyInOwnLiquid();
+        testLevelTimerCountsPlayAndStopsAtFinish();
+        testLevelTimerRunsThroughDeathAndResetsOnRestart();
+        testBestTimeKeepsTheFastestRun();
+        testTimeFormatting();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -1327,5 +1331,55 @@ public final class CollisionTest {
         p.pos.x = 400;
         p.pos.y = 300;
         check("on dry ground, switching is safe", !w.formSwitchUnsafe());
+    }
+
+    // --- speedrun timer --------------------------------------------------
+
+    private static void testLevelTimerCountsPlayAndStopsAtFinish() {
+        Player p = new Player(100, 100, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 300, 400, 60, Block.Type.GRASS));
+        w.addFinish(new Finish(0, 240, 400, 120));
+        check("timer starts at zero", w.levelTime == 0);
+        double dt = 1 / 60.0;
+        int steps = 0;
+        while (!w.finished && steps < 600) {
+            w.step(dt);
+            steps++;
+        }
+        double atFinish = w.levelTime;
+        check("timer counts every step up to the finish (" + round(atFinish) + "s)",
+                w.finished && Math.abs(atFinish - steps * dt) < 1e-9);
+        for (int i = 0; i < 120; i++) w.step(dt);
+        check("timer stops once the level is finished", w.levelTime == atFinish);
+    }
+
+    private static void testLevelTimerRunsThroughDeathAndResetsOnRestart() {
+        Player p = new Player(100, 100, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 300, 400, 60, Block.Type.SOLID));
+        w.addHazard(new Hazard(0, 0, 400, 300)); // dies straight away, then respawns into it
+        double dt = 1 / 60.0;
+        for (int i = 0; i < 30; i++) w.step(dt);
+        check("timer keeps running while dead (dying costs time)", w.dead && Math.abs(w.levelTime - 0.5) < 1e-9);
+        w.restart();
+        check("restart resets the timer", w.levelTime == 0);
+    }
+
+    private static void testBestTimeKeepsTheFastestRun() {
+        Settings st = Settings.memoryOnly();
+        check("no best time before a level is finished", st.bestTime(0) < 0);
+        check("the first finish sets the best", st.recordTime(0, 12.5) && st.bestTime(0) == 12.5);
+        check("a slower run doesn't replace the best", !st.recordTime(0, 13.0) && st.bestTime(0) == 12.5);
+        check("an equal run isn't a new best", !st.recordTime(0, 12.5));
+        check("a faster run becomes the best", st.recordTime(0, 11.25) && st.bestTime(0) == 11.25);
+        check("each level keeps its own best", st.bestTime(1) < 0);
+    }
+
+    private static void testTimeFormatting() {
+        check("time formats as m:ss.cc (" + Settings.formatTime(75.256) + ")",
+                Settings.formatTime(75.256).equals("1:15.26"));
+        check("no time formats as dashes", Settings.formatTime(-1).equals("-:--.--"));
+        check("sub-minute time keeps a leading 0:", Settings.formatTime(9.5).equals("0:09.50"));
     }
 }

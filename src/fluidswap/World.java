@@ -178,6 +178,12 @@ public final class World {
     // `finishElapsed` is seconds since completion, driving the end sequence.
     public boolean finished = false;
     public double finishElapsed = 0;
+
+    // Seconds of play since the level started or was restarted: the speedrun
+    // timer. It stops when the level is finished and keeps running through a
+    // death, so dying costs time. It only advances in step(), so pauses and
+    // the view's hit-stop freezes don't count.
+    public double levelTime = 0;
     private double finishAnchorX, finishAnchorY;
 
     // Death + respawn. `dead` latches when the player enters a hazard and plays
@@ -274,6 +280,8 @@ public final class World {
             player.onWaterfall = false;
             return;
         }
+
+        levelTime += dt;
 
         if (dead) {
             // Death sequence: frozen at the death spot, input ignored, then
@@ -643,6 +651,7 @@ public final class World {
     public void restart() {
         finished = false;
         finishElapsed = 0;
+        levelTime = 0;
         moveDir = 0;
         jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
         respawn();

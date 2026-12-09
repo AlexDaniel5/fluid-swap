@@ -58,6 +58,13 @@ public final class GamePanel extends JPanel {
     // Short fade-in played right after a respawn (view-layer only).
     private static final double RESPAWN_FADE = 0.4;
     private boolean prevDead;
+
+    // Speedrun timer: the World counts play time; when a level is finished the
+    // run is recorded here and checked against the saved best.
+    private boolean prevFinished;
+    private double runTime;      // the finished run's time (s)
+    private double prevBest;     // the best before this run (s), or -1
+    private boolean newBest;     // this run set a new best
     private double respawnFade;
 
     // Water-exit splash (view-layer only): droplets thrown up from the surface
@@ -495,6 +502,8 @@ public final class GamePanel extends JPanel {
         dripTime = dripAccum = splashCooldown = 0;
         seenWaterExits = world.waterExits;
         prevDead = false;
+        prevFinished = world.finished;
+        newBest = false;
         respawnFade = RESPAWN_FADE; // fade in at the spawn like a respawn
         camInit = false;            // snap the camera back to the start
         hitStop = shakeTime = shakeX = shakeY = 0;
@@ -539,6 +548,12 @@ public final class GamePanel extends JPanel {
             respawnFade = Math.max(0, respawnFade - dt);
         }
         prevDead = world.dead;
+        if (!prevFinished && world.finished) {
+            runTime = world.levelTime;
+            prevBest = settings.bestTime(levelIndex);
+            newBest = settings.recordTime(levelIndex, runTime);
+        }
+        prevFinished = world.finished;
         gameAudio.update(world, lastLevel());
         updateDashFx(dt);
         updateSlamFx(dt);
@@ -986,6 +1001,7 @@ public final class GamePanel extends JPanel {
             pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
                     + "   Form: " + form + "  " + swap,
                     12, 66, 9, 2, hud, MARBLE_HI, false);
+            drawTimer(g2, viewW);
         }
         drawToast(g2, viewW);
         if (paused) {
@@ -1000,7 +1016,9 @@ public final class GamePanel extends JPanel {
         int scale = Math.max(4, viewW / 200);
         int ty = viewH / 4;
         pixelText(g2, "PAUSED", viewW / 2, ty, 18, scale, MARBLE_HI, VOID_EDGE, true);
-        pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex), viewW / 2, ty + 36,
+        pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
+                + "    Time " + Settings.formatTime(world.levelTime)
+                + "    Best " + Settings.formatTime(settings.bestTime(levelIndex)), viewW / 2, ty + 36,
                 10, 2, MARBLE_SHADE, null, true);
 
         int bw = 320, bh = 52, gap = 16;
@@ -1014,6 +1032,18 @@ public final class GamePanel extends JPanel {
         pixelText(g2, "Esc resume    ↑/↓ + Enter choose    R restart", viewW / 2, below + 24,
                 8, 2, MARBLE_SHADE, null, true);
         drawAudioSettings(g2, viewW, below + 56, MARBLE_SHADE);
+    }
+
+    /** The running level timer and this level's best, right-aligned under the controls line. */
+    private void drawTimer(Graphics2D g2, int viewW) {
+        String time = Settings.formatTime(world.levelTime);
+        String best = "BEST " + Settings.formatTime(settings.bestTime(levelIndex));
+        int bestW = pixelTextWidth(best, 9, 2);
+        // Fixed-width slot for the time so the digits don't jiggle the layout.
+        int timeW = pixelTextWidth("00:00.00", 14, 2);
+        int right = viewW - 16;
+        pixelText(g2, best, right - bestW, 66, 9, 2, new Color(104, 100, 128), MARBLE_HI, false);
+        pixelText(g2, time, right - timeW, 48, 14, 2, new Color(40, 36, 58), MARBLE_HI, false);
     }
 
     /** The in-game confirmation of an audio hotkey, fading out at the end. */
@@ -1064,6 +1094,10 @@ public final class GamePanel extends JPanel {
         for (int i = 0; i < Level.COUNT; i++) {
             levelBtns[i].setBounds(x0 + i * (bw + gap), y, bw, bh);
             drawNumberButton(g2, String.valueOf(i + 1), levelBtns[i], i == menuHover);
+            double best = settings.bestTime(i);
+            pixelText(g2, best < 0 ? "no time yet" : "BEST " + Settings.formatTime(best),
+                    levelBtns[i].x + bw / 2, y + bh + 28, 8, 2,
+                    best < 0 ? new Color(150, 146, 170) : GOLD_DARK, null, true);
         }
         pixelText(g2, "Press 1-" + Level.COUNT + " or click a level", viewW / 2, y + bh + 60, 8, 2,
                 new Color(104, 100, 128), null, true);
@@ -2074,11 +2108,23 @@ public final class GamePanel extends JPanel {
                 withAlpha(new Color(40, 36, 58), (int) (appear * 255)),
                 withAlpha(GOLD, (int) (appear * 255)), true);
 
+        // The run's time, and either NEW BEST! or the best it was up against.
+        String result = "TIME " + Settings.formatTime(runTime);
+        String sub = newBest
+                ? (prevBest < 0 ? "FIRST CLEAR - BEST SET" : "NEW BEST!  (was " + Settings.formatTime(prevBest) + ")")
+                : "BEST " + Settings.formatTime(prevBest) + "   (+" + Settings.formatTime(runTime - prevBest) + ")";
+        pixelText(g2, result, viewW / 2, ty + 44, 12, 2,
+                withAlpha(new Color(40, 36, 58), (int) (appear * 255)),
+                withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+        pixelText(g2, sub, viewW / 2, ty + 72, 9, 2,
+                withAlpha(newBest ? GOLD_DARK : new Color(110, 104, 136), (int) (appear * 255)),
+                withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+
         double btnAppear = Math.max(0, Math.min(1.0, (world.finishElapsed - 0.3) / 0.3));
         if (btnAppear <= 0) {
             return;
         }
-        drawOverlayButton(g2, lastLevel() ? "Play Again" : "Next Level", viewW, viewH, ty + 40, btnAppear,
+        drawOverlayButton(g2, lastLevel() ? "Play Again" : "Next Level", viewW, viewH, ty + 96, btnAppear,
                 MARBLE_HI, GOLD, new Color(40, 36, 58), OUTLINE, new Color(110, 104, 136));
     }
 
