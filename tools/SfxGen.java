@@ -573,6 +573,23 @@ public final class SfxGen {
         return finish(x, 30);
     }
 
+    /**
+     * Pearl picked up: a quick, high glassy sparkle (brighter and shorter
+     * than the level-complete run) over a soft shimmer of air.
+     */
+    static double[] pearlGet() {
+        double[] x = buf(0.9);
+        double[] notes = {1568.0, 1975.5, 2349.3, 3136.0}; // G6 B6 D7 G7
+        for (int i = 0; i < notes.length; i++) {
+            bell(x, i * 0.045, notes[i], 0.4 - i * 0.05, 0.18 + i * 0.04);
+        }
+        bell(x, 0.2, 2349.3, 0.18, 0.35);                  // a ringing echo of the D
+        sine(x, 0, 0.5, c(784.0), ad(0.01, 0.15));          // a soft body under the sparkle
+        bandNoise(x, 0, 0.3, glide(4000, 9000, 0.25), 0.5,
+                t -> 0.1 * Math.sin(Math.PI * Math.min(1, t / 0.3)));
+        return finish(reverb(x, 0.4, 0.9, 0.5), 150);
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length > 0) outDir = args[0];
         new File(outDir).mkdirs();
@@ -611,5 +628,6 @@ public final class SfxGen {
         rng = new Random(seed++); write("ui_select", uiSelect(), 0.8);
         rng = new Random(seed++); write("ui_adjust", uiAdjust(), 0.8);
         rng = new Random(seed++); write("ui_toggle", uiToggle(), 0.8);
+        rng = new Random(seed++); write("pearl_get", pearlGet(), 0.85);
     }
 }

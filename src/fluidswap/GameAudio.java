@@ -22,6 +22,7 @@ final class GameAudio {
 
     private int seenJumps, seenLandings, seenDashes, seenSlams, seenSlamBounces;
     private int seenBlocksBroken, seenWaterExits, seenLiquidEntries, seenFormSwitches, seenRespawns;
+    private int seenPearls;
     private boolean wasDead, wasFinished, wasClinging, tolled;
     private long ticks, lastSplashTick = Long.MIN_VALUE / 2;
 
@@ -44,6 +45,7 @@ final class GameAudio {
         seenLiquidEntries = w.liquidEntries;
         seenFormSwitches = w.formSwitches;
         seenRespawns = w.respawns;
+        seenPearls = w.pearlsCollected;
         wasDead = w.dead;
         wasFinished = w.finished;
         wasClinging = false;
@@ -114,6 +116,10 @@ final class GameAudio {
         if (w.blocksBroken != seenBlocksBroken) {
             seenBlocksBroken = w.blocksBroken; // several slabs in one smash: one crash
             audio.play(Sfx.BLOCK_BREAK);
+        }
+        if (w.pearlsCollected != seenPearls) {
+            seenPearls = w.pearlsCollected;
+            audio.play(Sfx.PEARL_GET);
         }
         if (w.slamBounces != seenSlamBounces) {
             seenSlamBounces = w.slamBounces;

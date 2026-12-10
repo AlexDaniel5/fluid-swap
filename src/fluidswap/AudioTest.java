@@ -46,6 +46,7 @@ public final class AudioTest {
         testWrongLiquidDeaths();
         testWaterfallLoopStopsOnDeath();
         testLevel3RouteSounds();
+        testPearlRouteSounds();
         testLevel4RouteSounds();
         testLevel2RouteSounds();
 
@@ -460,6 +461,14 @@ public final class AudioTest {
         check("level 3 route: waterfall caught, rush stopped at the end",
                 r.n(Sfx.WATERFALL_GRAB) >= 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
         check("level 3 route: no deaths heard", r.n(Sfx.DEATH_PIT) + r.n(Sfx.DEATH_URCHIN) == 0);
+    }
+
+    private static void testPearlRouteSounds() {
+        Rig r = route(() -> CollisionTest.playLevel3(true, true, true, true), false);
+        check("level 3 pearl route: one pearl chime, two slabs broken",
+                r.n(Sfx.PEARL_GET) == 1 && r.n(Sfx.BLOCK_BREAK) == 2 && r.w.finished);
+        Rig plain = route(() -> CollisionTest.playLevel3(true, true), false);
+        check("level 3 main route: no pearl chime", plain.n(Sfx.PEARL_GET) == 0);
     }
 
     private static void testLevel4RouteSounds() {

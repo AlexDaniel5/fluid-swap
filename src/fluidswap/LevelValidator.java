@@ -52,6 +52,15 @@ public final class LevelValidator {
                 problems.add("waterfall at " + at(f) + " does not end inside a pool");
             }
         }
+        // Pearls must be in open space: not buried in terrain or a hazard.
+        for (Pearl pearl : w.pearls) {
+            for (Block b : w.blocks) {
+                if (pearl.overlaps(b)) problems.add("pearl at " + at(pearl) + " is inside a block at " + at(b));
+            }
+            for (Hazard h : w.hazards) {
+                if (pearl.overlaps(h)) problems.add("pearl at " + at(pearl) + " is inside a hazard at " + at(h));
+            }
+        }
         return problems;
     }
 

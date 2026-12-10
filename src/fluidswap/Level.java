@@ -27,6 +27,10 @@ package fluidswap;
  * toggle (E) is mandatory. Three pits too wide to jump or dash across: lava,
  * then water, then lava. Each must be entered in the right form, so switch
  * before you step off each ledge.
+ *
+ * <p>Every level also hides one {@link Pearl} off the main route, reached only
+ * by an expert move (see each builder). The pearl routes are played end to
+ * end in {@code CollisionTest}.
  */
 public final class Level {
 
@@ -103,9 +107,16 @@ public final class Level {
         world.addBlock(finishPlatform);
         world.addFinish(finishOn(finishPlatform, 70, 180, 110));
 
+        // Hidden pearl: hanging in the air left of square 3, above the gap.
+        // Burst out of square 3's surface near its left edge, drifting left,
+        // and dash left at the top of the rise. A miss falls back into a pool.
+        world.addPearl(new Pearl(L1_PEARL_X, L1_PEARL_Y));
+
         world.setSize(WIDTH, HEIGHT);
         return world;
     }
+
+    public static final double L1_PEARL_X = 1100, L1_PEARL_Y = 262;
 
     public static final int L2_WIDTH = 4000;
     public static final int L2_HEIGHT = 1800;
@@ -171,7 +182,16 @@ public final class Level {
         world.addWater(new Water(2260, 420, 1040, 200, BACKFLOW_FLOW, 0));
         world.addBlock(new Block(2220, 380, 40, 240, Block.Type.SOLID));       // left wall (under the ledge)
         world.addBlock(new Block(2220, 620, 1420, 40, Block.Type.SOLID));      // floor x[2220..3640]
-        world.addBlock(new Block(2400, 380, 900, 40, Block.Type.GRASS));       // roof x[2400..3300]
+        // The roof x[2400..3300] has a hole at x[3000..3080]: a still-water
+        // alcove holding the hidden pearl, closed above, so it can only be
+        // entered from below, against the backflow.
+        world.addBlock(new Block(2400, 380, 600, 40, Block.Type.GRASS));       // roof x[2400..3000]
+        world.addBlock(new Block(3080, 380, 220, 40, Block.Type.GRASS));       // roof x[3080..3300]
+        world.addWater(new Water(3000, 300, 80, 120));                         // alcove x[3000..3080] y[300..420]
+        world.addBlock(new Block(2960, 300, 40, 80, Block.Type.SOLID));        // alcove's left wall
+        world.addBlock(new Block(3080, 300, 40, 80, Block.Type.SOLID));        // alcove's right wall
+        world.addBlock(new Block(2960, 260, 160, 40, Block.Type.SOLID));       // alcove's cap
+        world.addPearl(new Pearl(L2_PEARL_X, L2_PEARL_Y));
         world.addBlock(new Block(2400, 0, 40, 380, Block.Type.SOLID));         // wall on the roof's start
         world.addBlock(new Block(2600, 520, 60, 100, Block.Type.SOLID));       // baffle: rises, pass over
         world.addBlock(new Block(2900, 420, 60, 100, Block.Type.SOLID));       // baffle: hangs, pass under
@@ -187,6 +207,8 @@ public final class Level {
 
         return world;
     }
+
+    public static final double L2_PEARL_X = 3040, L2_PEARL_Y = 330;
 
     public static final int L3_WIDTH = 3600;
     public static final int L3_HEIGHT = 1800;
@@ -231,8 +253,18 @@ public final class Level {
         world.addBlock(new Block(1040, 1048, 40, 452, Block.Type.SOLID));     // shaft's left wall
 
         // 3. The cistern: water from under the lid to the far wall, on a solid floor.
-        Block cisternFloor = new Block(1040, 1500, 900, 60, Block.Type.SOLID);
+        // The floor x[1040..1940] has a CRACKED tile between the two urchins,
+        // over a sealed pocket holding the hidden pearl: dive between the
+        // urchins and slam underwater to break through, then swim back out.
+        Block cisternFloor = new Block(1040, 1500, 530, 60, Block.Type.SOLID);  // x[1040..1570]
         world.addBlock(cisternFloor);
+        world.addBlock(new Block(1670, 1500, 270, 60, Block.Type.SOLID));       // x[1670..1940]
+        world.addBlock(new Block(1570, 1500, 100, 40, Block.Type.CRACKED));     // the tile x[1570..1670]
+        world.addWater(new Water(1570, 1500, 100, 90));                        // pocket y[1500..1590]
+        world.addBlock(new Block(1530, 1560, 40, 40, Block.Type.SOLID));       // pocket's left wall
+        world.addBlock(new Block(1670, 1560, 40, 40, Block.Type.SOLID));       // pocket's right wall
+        world.addBlock(new Block(1570, 1590, 100, 10, Block.Type.SOLID));      // pocket's floor (above the pit)
+        world.addPearl(new Pearl(L3_PEARL_X, L3_PEARL_Y));
         world.addWater(new Water(1080, 1200, 820, 300));                     // x[1080..1900] y[1200..1500]
         world.addBlock(new Block(1900, 1148, 40, 352, Block.Type.SOLID));     // cistern's right wall
         world.addUrchin(Urchin.restingOn(cisternFloor, 1520, 18, 14));
@@ -255,6 +287,8 @@ public final class Level {
 
         return world;
     }
+
+    public static final double L3_PEARL_X = 1620, L3_PEARL_Y = 1566;
 
     public static final int L4_WIDTH = 3600;
     public static final int L4_HEIGHT = 1800;
@@ -295,6 +329,19 @@ public final class Level {
         Block ledgeB = new Block(1080, 1000, 320, 48, Block.Type.GRASS);       // x[1080..1400]
         world.addBlock(ledgeB);
 
+        // Hidden pearl: a small lava basin hanging over ledge B's right end.
+        // Its rim is just above a jump's reach, so a fireball can't hop in from
+        // the ledge. A water ball bursting out of pit B does rise above it:
+        // drift left over the rim, switch to the fireball (E) in mid-air, and
+        // drop into the lava. Its tall left wall stops a fireball launched out
+        // of pit A from dashing in, and its solid floor keeps it clear of
+        // anyone walking or jumping on the ledge below.
+        world.addBlock(new Block(1260, 760, 20, 160, Block.Type.SOLID));       // tall left wall
+        world.addBlock(new Block(1380, L4_BASIN_RIM, 20, 920 - L4_BASIN_RIM, Block.Type.SOLID)); // right wall (the rim)
+        world.addBlock(new Block(1280, 900, 100, 20, Block.Type.SOLID));       // floor
+        world.addWater(Water.lava(1280, 856, 100, 44));                         // the basin x[1280..1380] y[856..900]
+        world.addPearl(new Pearl(L4_PEARL_X, L4_PEARL_Y));
+
         // Pit B: water, x[1400..1880], between ledge B and ledge C.
         world.addWater(new Water(1400, 1000, 480, 400));
         Block ledgeC = new Block(1880, 1000, 360, 48, Block.Type.GRASS);       // x[1880..2240]
@@ -312,6 +359,11 @@ public final class Level {
 
         return world;
     }
+
+    public static final double L4_PEARL_X = 1330, L4_PEARL_Y = 872;
+    // Height of the basin's right wall: below a water burst's peak (feet at
+    // ~831) and above a jump's (feet at ~856).
+    public static final double L4_BASIN_RIM = 846;
 
     /** A player standing on top of a block, centred at {@code x}. */
     private static Player standingOn(Block b, double x) {

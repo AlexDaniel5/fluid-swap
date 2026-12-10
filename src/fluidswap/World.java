@@ -131,6 +131,7 @@ public final class World {
     public final List<Hazard> hazards = new ArrayList<>();
     public final List<Platform> platforms = new ArrayList<>(); // one-way (land from above)
     public final List<Urchin> urchins = new ArrayList<>();     // enemies (touch = death)
+    public final List<Pearl> pearls = new ArrayList<>();       // hidden collectibles
 
     // World size in px (the camera clamps to it). Defaults to level 1's size.
     public double width = Level.WIDTH;
@@ -184,6 +185,12 @@ public final class World {
     // death, so dying costs time. It only advances in step(), so pauses and
     // the view's hit-stop freezes don't count.
     public double levelTime = 0;
+
+    // `pearlsCollected` counts pickups (an event counter for the view and
+    // audio, like `jumps`); `lastPearl` is the one just picked up. Whether a
+    // pearl is carried right now is Pearl.collected, cleared on death.
+    public int pearlsCollected = 0;
+    public Pearl lastPearl;
     private double finishAnchorX, finishAnchorY;
 
     // Death + respawn. `dead` latches when the player enters a hazard and plays
@@ -243,6 +250,15 @@ public final class World {
     public void addHazard(Hazard h) { hazards.add(h); }
     public void addPlatform(Platform pf) { platforms.add(pf); }
     public void addUrchin(Urchin u) { urchins.add(u); }
+    public void addPearl(Pearl p) { pearls.add(p); }
+
+    /** True while the player carries this level's pearl (picked up this life). */
+    public boolean carryingPearl() {
+        for (Pearl p : pearls) {
+            if (p.collected) return true;
+        }
+        return false;
+    }
 
     /** Set the world's size (px) for camera clamping. */
     public void setSize(double width, double height) {
@@ -476,6 +492,16 @@ public final class World {
         // (A slam's bounce leaves onGround false, so it grants none.)
         coyoteTimer = player.onGround ? COYOTE_TIME : Math.max(0, coyoteTimer - dt);
 
+        // Touching a pearl picks it up (before the hazard checks below, so a
+        // pickup on the same step as a death still shows, then drops with it).
+        for (Pearl pearl : pearls) {
+            if (!pearl.collected && Collision.intersects(player, pearl)) {
+                pearl.collected = true;
+                pearlsCollected++;
+                lastPearl = pearl;
+            }
+        }
+
         // Reaching the goal completes the level (latched; triggers once) — but
         // only once the player has actually landed on the finish platform, so
         // "LEVEL COMPLETE!" waits until they hit the ground, not mid-jump.
@@ -680,6 +706,7 @@ public final class World {
         killedByEnemy = false;
         deathElapsed = 0;
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
+        for (Pearl pearl : pearls) pearl.collected = false; // a carried pearl is dropped
         brokenBlocks.clear();
         player.pos.x = spawnX;
         player.pos.y = spawnY;

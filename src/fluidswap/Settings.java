@@ -5,24 +5,27 @@ import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
- * Saves the audio settings (master and effects volume, mute) and each
- * level's best time between runs,
+ * Saves the audio settings (master and effects volume, mute), each
+ * level's best time and which hidden pearls have been found, between runs,
  * using the JDK's built-in {@link Preferences} store, so there are no files
  * or dependencies to manage. On Linux and macOS that is a small XML file
  * under {@code ~/.java/.userPrefs}; on Windows, the registry.
  *
  * <p>Storage is best-effort: if the store can't be read or written, the
  * game prints one line and carries on with the defaults for this session
- * (best times are still kept in memory until the game closes).
+ * (best times and pearls are still kept in memory until the game closes).
  */
 final class Settings {
     private static final String MASTER = "audio.master";
     private static final String SFX = "audio.sfx";
     private static final String MUTED = "audio.muted";
     private static final String BEST = "best.lvl"; // + level number (1-based), in ms
+    private static final String PEARL = "pearl.lvl"; // + level number (1-based)
 
     /** Best times in ms by 0-based level, so they work this session even without a store. */
     private final Map<Integer, Long> bestMs = new HashMap<>();
+    /** Pearls found, by 0-based level (only true entries are kept). */
+    private final Map<Integer, Boolean> pearls = new HashMap<>();
 
     private final Preferences prefs;
     private boolean warned;
@@ -106,6 +109,46 @@ final class Settings {
             }
         }
         return true;
+    }
+
+    /** True if level {@code index}'s (0-based) pearl has been carried to the flag. */
+    boolean pearlFound(int index) {
+        if (pearls.containsKey(index)) return true;
+        if (prefs != null) {
+            try {
+                if (prefs.getBoolean(PEARL + (index + 1), false)) {
+                    pearls.put(index, true);
+                    return true;
+                }
+            } catch (RuntimeException e) {
+                warn();
+            }
+        }
+        return false;
+    }
+
+    /** Record that level {@code index}'s (0-based) pearl was found. True if it's the first time. */
+    boolean recordPearl(int index) {
+        if (pearlFound(index)) return false;
+        pearls.put(index, true);
+        if (prefs != null) {
+            try {
+                prefs.putBoolean(PEARL + (index + 1), true);
+                prefs.flush();
+            } catch (Exception e) {
+                warn();
+            }
+        }
+        return true;
+    }
+
+    /** How many of the first {@code levels} levels' pearls have been found. */
+    int pearlsFound(int levels) {
+        int n = 0;
+        for (int i = 0; i < levels; i++) {
+            if (pearlFound(i)) n++;
+        }
+        return n;
     }
 
     /** A time in seconds as {@code m:ss.cc}, or {@code -:--.--} when negative (no time yet). */

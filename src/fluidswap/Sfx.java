@@ -51,6 +51,7 @@ public enum Sfx {
     // Goals
     LEVEL_COMPLETE("level_complete", 1, 0.75, 0, 500, 1),
     ALL_COMPLETE("all_complete", 1, 0.8, 0, 500, 1),
+    PEARL_GET("pearl_get", 1, 0.7, 0, 300, 1),
 
     // Interface
     UI_HOVER("ui_hover", 1, 0.22, 0.02, 40, 2),

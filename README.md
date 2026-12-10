@@ -179,6 +179,7 @@ rebuild them; fixed seeds make the output identical each time.
 | Death | a sinking glide into the void (pit), a prick and sour stab (urchin), steam (fireball in water), a boiling sizzle (water ball in lava) |
 | YOU DIED screen | a low bell toll as the title fades in (faded out on Retry) |
 | Respawn / level start | a soft upward shimmer |
+| Pearl picked up | a quick, high glassy sparkle |
 | Level complete | a glassy chime run; the last level gets a longer fanfare |
 | Menus | a tick on hover, a two-note bell on select, ticks on volume changes |
 
@@ -226,6 +227,41 @@ When a switch right where you are would kill you, a dotted ring in the other
 form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
 (`World.formSwitchUnsafe()`).
 
+## Hidden pearls
+
+Each level hides one **pearl**, off the main route, that only an expert move
+reaches. Touching it picks it up, and it then trails behind the orb. A carried
+pearl is **dropped if you die**: it goes back to its spot, so you can't grab
+it and fall into the pit. It only counts once you **reach the flag** with it.
+Restarting also drops it.
+
+| Level | Where | What it takes |
+|-------|-------|---------------|
+| 1 | In the air left of square 3, above the gap | Burst out of square 3 near its left edge, drifting left, and **dash** left near the top of the rise. Steer back right after and you land safely in square 2. |
+| 2 | A still-water alcove cut into the backflow tunnel's roof, closed above | **Dash** upstream past the hole, then hold up and right and let the current carry you back under it until you rise in. |
+| 3 | A sealed pocket under a `CRACKED` tile in the cistern floor, between the two urchins | Line up between the urchins, dive, and **slam** underwater to break the tile. Swim back up out of the pocket. |
+| 4 | A small lava basin hanging over ledge B | Its rim is just above a jump's reach. Dive in pit B, **burst** out as the water ball beside it, drift left over the rim, and **switch to the fireball in mid-air** before you drop into the lava. Burst out over its tall left wall back onto the ledge. |
+
+Each was placed with the physics in mind, and `CollisionTest` plays every
+pearl route from spawn to flag. It also checks that the key move is needed:
+- Level 1 without the dash misses the pearl.
+- Level 3 without the slam can't break the tile.
+- Level 4 without the mid-air switch boils in the basin, and no fireball jump
+  from ledge B reaches it.
+- No level's main route picks the pearl up by accident.
+
+The view and the saved data:
+- The pearl bobs and twinkles. Picking it up throws gold sparkles, plays a
+  glassy chime (`pearl_get`) and shows "PEARL! CARRY IT TO THE FLAG".
+- The HUD shows `PEARL: ?`, `PEARL: CARRYING` or `PEARL: FOUND`. The victory
+  screen says **HIDDEN PEARL FOUND!** the first time.
+- Each level button on the menu shows a gold pearl once found (a dotted ring
+  before), next to a `PEARLS n/4` total.
+- A pearl already found shows as a faint ghost in later runs, and you can
+  still carry it again.
+- Found pearls are saved in the same `Preferences` store as best times, by
+  `Settings.recordPearl`.
+
 ## Level timer & best times
 
 Every level is timed, for speedrunning. `World.levelTime` counts play time
@@ -247,7 +283,8 @@ same `Preferences` store as the audio settings, by `Settings.recordTime`. If
 the store isn't available, bests last until the game closes. They're keyed by
 level number, so after changing a level's layout its old best no longer
 compares like-for-like. To clear them all on Linux or macOS, delete
-`~/.java/.userPrefs/fluidswap` (this also resets the audio settings).
+`~/.java/.userPrefs/fluidswap` (this also resets the audio settings and
+found pearls).
 
 ## Game feel
 
@@ -342,11 +379,12 @@ pointing downstream.
 | `Platform.java` | a one-way platform (swim up through, land on top) |
 | `Finish.java` | a non-solid goal trigger region (the flag) |
 | `Hazard.java` | a non-solid lethal trigger region (the pit) |
+| `Pearl.java` | a level's hidden collectible (dropped on death, counts at the flag) |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
 | `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
 | `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
-| `Settings.java` | saves and restores the audio settings and best times between runs |
+| `Settings.java` | saves and restores the audio settings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
 | `AudioManager.java` | loads and mixes sounds, volume/mute, graceful failure |

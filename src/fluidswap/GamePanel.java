@@ -65,6 +65,16 @@ public final class GamePanel extends JPanel {
     private double runTime;      // the finished run's time (s)
     private double prevBest;     // the best before this run (s), or -1
     private boolean newBest;     // this run set a new best
+
+    // Hidden pearls (view side). The carried pearl trails behind the orb,
+    // eased toward a spot over its shoulder; picking one up throws sparkles.
+    private int seenPearls;
+    private boolean pearlThisRun;   // the finished run carried the pearl
+    private boolean firstPearl;     // ...and it was the first time it was found
+    private double carryX, carryY;  // the carried pearl's drawn position (world px)
+    private boolean carryInit;
+    private final List<double[]> sparkles = new ArrayList<>(); // {x, y, vx, vy, life}
+    private static final double SPARKLE_LIFE = 0.6;
     private double respawnFade;
 
     // Water-exit splash (view-layer only): droplets thrown up from the surface
@@ -504,6 +514,10 @@ public final class GamePanel extends JPanel {
         prevDead = false;
         prevFinished = world.finished;
         newBest = false;
+        pearlThisRun = firstPearl = false;
+        seenPearls = world.pearlsCollected;
+        carryInit = false;
+        sparkles.clear();
         respawnFade = RESPAWN_FADE; // fade in at the spawn like a respawn
         camInit = false;            // snap the camera back to the start
         hitStop = shakeTime = shakeX = shakeY = 0;
@@ -552,9 +566,12 @@ public final class GamePanel extends JPanel {
             runTime = world.levelTime;
             prevBest = settings.bestTime(levelIndex);
             newBest = settings.recordTime(levelIndex, runTime);
+            pearlThisRun = world.carryingPearl();
+            firstPearl = pearlThisRun && settings.recordPearl(levelIndex);
         }
         prevFinished = world.finished;
         gameAudio.update(world, lastLevel());
+        updatePearlFx(dt);
         updateDashFx(dt);
         updateSlamFx(dt);
         updateSplash(dt);
@@ -662,6 +679,50 @@ public final class GamePanel extends JPanel {
             double[] sh = it.next();
             sh[2] -= dt;
             if (sh[2] <= 0) it.remove();
+        }
+    }
+
+    /** Sparkles on a pearl pickup, and the carried pearl easing after the orb. */
+    private void updatePearlFx(double dt) {
+        if (world.pearlsCollected != seenPearls) {
+            seenPearls = world.pearlsCollected;
+            Pearl pl = world.lastPearl;
+            if (pl != null) {
+                for (int i = 0; i < 18; i++) {
+                    double a = i * 2 * Math.PI / 18 + fx.nextDouble() * 0.3;
+                    double sp = 90 + fx.nextDouble() * 160;
+                    sparkles.add(new double[] {pl.centerX(), pl.centerY(), Math.cos(a) * sp,
+                            Math.sin(a) * sp, SPARKLE_LIFE * (0.6 + fx.nextDouble() * 0.4)});
+                }
+                carryX = pl.centerX();
+                carryY = pl.centerY();
+                carryInit = true;
+                hitStop = Math.max(hitStop, 0.04);
+                showToast("PEARL! CARRY IT TO THE FLAG");
+            }
+        }
+        for (Iterator<double[]> it = sparkles.iterator(); it.hasNext(); ) {
+            double[] sp = it.next();
+            sp[0] += sp[2] * dt;
+            sp[1] += sp[3] * dt;
+            sp[2] *= Math.max(0, 1 - 4 * dt);
+            sp[3] = sp[3] * Math.max(0, 1 - 4 * dt) + 60 * dt; // slow, then drift down
+            sp[4] -= dt;
+            if (sp[4] <= 0) it.remove();
+        }
+        Player p = world.player;
+        if (world.carryingPearl()) {
+            double tx = p.pos.x - p.facing * 30, ty = p.pos.y - 26;
+            if (!carryInit) {
+                carryX = tx;
+                carryY = ty;
+                carryInit = true;
+            }
+            double k = Math.min(1.0, 8.0 * dt);
+            carryX += (tx - carryX) * k;
+            carryY += (ty - carryY) * k;
+        } else {
+            carryInit = false;
         }
     }
 
@@ -936,6 +997,15 @@ public final class GamePanel extends JPanel {
         for (Finish gf : world.finishes) {
             if (gf.overlaps(vl, vt, vr, vb)) drawFinish(c, gf);
         }
+        boolean foundBefore = settings.pearlFound(levelIndex);
+        for (Pearl pl : world.pearls) {
+            if (!pl.collected && pl.overlaps(vl, vt, vr, vb)) {
+                // Bob gently; a pearl already found in an earlier run is a ghost
+                // (still collectable, so a full-clear run can carry it again).
+                double bob = Math.sin(frame * 0.07) * 1.0;
+                drawPearl(c, pl.centerX() / PX, pl.centerY() / PX + bob, foundBefore ? 110 : 255, true);
+            }
+        }
 
         Player p = world.player;
         drawShocks(c);
@@ -949,6 +1019,10 @@ public final class GamePanel extends JPanel {
             drawDeathBurst(c);
         }
         drawSplash(c);
+        if (!world.dead && world.carryingPearl() && carryInit) {
+            drawPearl(c, carryX / PX, carryY / PX + Math.sin(frame * 0.12) * 0.6, 255, false);
+        }
+        drawSparkles(c);
         c.dispose();
 
         // Blow the canvas up to the window with hard nearest-neighbour pixels.
@@ -1044,6 +1118,11 @@ public final class GamePanel extends JPanel {
         int right = viewW - 16;
         pixelText(g2, best, right - bestW, 66, 9, 2, new Color(104, 100, 128), MARBLE_HI, false);
         pixelText(g2, time, right - timeW, 48, 14, 2, new Color(40, 36, 58), MARBLE_HI, false);
+        String pearl = world.carryingPearl() ? "PEARL: CARRYING"
+                : settings.pearlFound(levelIndex) ? "PEARL: FOUND" : "PEARL: ?";
+        int pw = pixelTextWidth(pearl, 9, 2);
+        pixelText(g2, pearl, right - pw, 88, 9, 2,
+                world.carryingPearl() ? GOLD_DARK : new Color(104, 100, 128), MARBLE_HI, false);
     }
 
     /** The in-game confirmation of an audio hotkey, fading out at the end. */
@@ -1094,14 +1173,42 @@ public final class GamePanel extends JPanel {
         for (int i = 0; i < Level.COUNT; i++) {
             levelBtns[i].setBounds(x0 + i * (bw + gap), y, bw, bh);
             drawNumberButton(g2, String.valueOf(i + 1), levelBtns[i], i == menuHover);
+            drawMenuPearl(g2, levelBtns[i].x + bw - 28, levelBtns[i].y + 28, settings.pearlFound(i));
             double best = settings.bestTime(i);
             pixelText(g2, best < 0 ? "no time yet" : "BEST " + Settings.formatTime(best),
                     levelBtns[i].x + bw / 2, y + bh + 28, 8, 2,
                     best < 0 ? new Color(150, 146, 170) : GOLD_DARK, null, true);
         }
-        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level", viewW / 2, y + bh + 60, 8, 2,
-                new Color(104, 100, 128), null, true);
+        int found = settings.pearlsFound(Level.COUNT);
+        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT,
+                viewW / 2, y + bh + 60, 8, 2, new Color(104, 100, 128), null, true);
         drawAudioSettings(g2, viewW, y + bh + 96, new Color(104, 100, 128));
+    }
+
+    /** The pearl marker in a level button's corner: a pearl if found, an empty ring if not. */
+    private void drawMenuPearl(Graphics2D g2, int cx, int cy, boolean found) {
+        if (found) {
+            // A gold disc with a dark rim and a glint, drawn on the art grid.
+            Graphics2D d = (Graphics2D) g2.create();
+            d.translate(cx, cy);
+            d.scale(PX, PX);
+            d.setColor(OUTLINE);
+            blob(d, 0, 0, 4, 4);
+            d.setColor(GOLD);
+            blob(d, 0, 0, 3, 3);
+            d.setColor(MARBLE_HI);
+            d.fillRect(-2, -2, 2, 1);
+            d.fillRect(-2, -1, 1, 1);
+            d.dispose();
+        } else {
+            g2.setColor(new Color(190, 188, 206));
+            int r = 12;
+            for (int i = 0; i < 12; i++) {
+                double a = i * 2 * Math.PI / 12;
+                g2.fillRect(cx + (int) Math.round(Math.cos(a) * r) - PX / 2,
+                        cy + (int) Math.round(Math.sin(a) * r) - PX / 2, PX, PX);
+            }
+        }
     }
 
     /** A chamfered pixel button with a centred numeral; lit gold when hovered. */
@@ -1286,6 +1393,7 @@ public final class GamePanel extends JPanel {
         rects.addAll(world.hazards);
         rects.addAll(world.finishes);
         rects.addAll(world.platforms);
+        rects.addAll(world.pearls);
         for (Rect r : rects) {
             if (r.right() < vl || r.left() > vr || r.bottom() < vt || r.top() > vb) continue;
             int x = (int) Math.round(r.x), y = (int) Math.round(r.y);
@@ -1340,15 +1448,16 @@ public final class GamePanel extends JPanel {
         if (rx <= 0 || ry <= 0) return;
         int x0 = (int) Math.floor(cx - rx), x1 = (int) Math.ceil(cx + rx);
         int y0 = (int) Math.floor(cy - ry), y1 = (int) Math.ceil(cy + ry);
+        final int none = Integer.MIN_VALUE; // "no run yet" (negative coordinates are valid)
         for (int y = y0; y <= y1; y++) {
-            int run = -1;
+            int run = none;
             for (int x = x0; x <= x1 + 1; x++) {
                 double dx = (x + 0.5 - cx) / rx, dy = (y + 0.5 - cy) / ry;
                 boolean in = x <= x1 && dx * dx + dy * dy <= 1.0;
-                if (in && run < 0) run = x;
-                if (!in && run >= 0) {
+                if (in && run == none) run = x;
+                if (!in && run != none) {
                     g.fillRect(run, y, x - run, 1);
-                    run = -1;
+                    run = none;
                 }
             }
         }
@@ -1870,6 +1979,47 @@ public final class GamePanel extends JPanel {
     }
 
     /**
+     * A pearl at grid position (cx, cy): a gold-rimmed, pearly orb with a
+     * glint, at opacity {@code alpha}. {@code twinkle} adds a slow rotating
+     * sparkle around it, so a pearl left in the level catches the eye.
+     */
+    private void drawPearl(Graphics2D g, double cx, double cy, int alpha, boolean twinkle) {
+        double r = Pearl.RADIUS / PX;
+        g.setColor(withAlpha(OUTLINE, alpha)); // a dark rim, so it reads against pale marble and sky
+        blob(g, cx, cy, r + 1, r + 1);
+        g.setColor(withAlpha(GOLD_DARK, alpha));
+        blob(g, cx, cy, r, r);
+        g.setColor(withAlpha(new Color(236, 232, 244), alpha));
+        blob(g, cx, cy, r - 1, r - 1);
+        g.setColor(withAlpha(new Color(255, 252, 240), alpha));
+        blob(g, cx - 0.6, cy - 0.6, r - 1.8, r - 1.8);
+        g.setColor(withAlpha(Color.WHITE, alpha));
+        g.fillRect((int) Math.floor(cx) - 1, (int) Math.floor(cy) - 1, 1, 1);
+        if (twinkle) {
+            // A four-point star that drifts round the pearl and pulses.
+            double a = frame * 0.03;
+            int sx = (int) Math.floor(cx + Math.cos(a) * (r + 2.5));
+            int sy = (int) Math.floor(cy + Math.sin(a) * (r + 2.5));
+            if ((frame / 8) % 4 != 3) {
+                g.setColor(withAlpha(GOLD, alpha));
+                g.fillRect(sx, sy - 1, 1, 3);
+                g.fillRect(sx - 1, sy, 3, 1);
+                g.setColor(withAlpha(Color.WHITE, alpha));
+                g.fillRect(sx, sy, 1, 1);
+            }
+        }
+    }
+
+    /** The sparkles thrown out by a pearl pickup: gold and white specks fading out. */
+    private void drawSparkles(Graphics2D g) {
+        for (double[] sp : sparkles) {
+            int a = (int) (255 * Math.min(1.0, sp[4] / SPARKLE_LIFE * 1.6));
+            g.setColor(withAlpha(((int) (sp[0] + sp[1]) & 1) == 0 ? GOLD : Color.WHITE, a));
+            g.fillRect(gx(sp[0]), gx(sp[1]), 1, 1);
+        }
+    }
+
+    /**
      * Warn that pressing E here would be fatal: a dotted ring around the orb in
      * the other form's colour, pulsing slowly (on two-thirds of the time).
      */
@@ -2119,12 +2269,18 @@ public final class GamePanel extends JPanel {
         pixelText(g2, sub, viewW / 2, ty + 72, 9, 2,
                 withAlpha(newBest ? GOLD_DARK : new Color(110, 104, 136), (int) (appear * 255)),
                 withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+        int btnY = ty + 96;
+        if (pearlThisRun) {
+            pixelText(g2, firstPearl ? "HIDDEN PEARL FOUND!" : "PEARL CARRIED HOME", viewW / 2, ty + 100, 10, 2,
+                    withAlpha(GOLD_DARK, (int) (appear * 255)), withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+            btnY = ty + 120;
+        }
 
         double btnAppear = Math.max(0, Math.min(1.0, (world.finishElapsed - 0.3) / 0.3));
         if (btnAppear <= 0) {
             return;
         }
-        drawOverlayButton(g2, lastLevel() ? "Play Again" : "Next Level", viewW, viewH, ty + 96, btnAppear,
+        drawOverlayButton(g2, lastLevel() ? "Play Again" : "Next Level", viewW, viewH, btnY, btnAppear,
                 MARBLE_HI, GOLD, new Color(40, 36, 58), OUTLINE, new Color(110, 104, 136));
     }
 
