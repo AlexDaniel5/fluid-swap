@@ -1,6 +1,7 @@
 package fluidswap;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -124,18 +125,18 @@ public final class World {
     public static final double JUMP_BUFFER = 0.10;  // s a jump press is remembered
 
     public final Player player;
-    public final List<Block> blocks = new ArrayList<>();
-    public final List<Water> waters = new ArrayList<>();
-    public final List<Waterfall> waterfalls = new ArrayList<>();
-    public final List<Finish> finishes = new ArrayList<>();
-    public final List<Hazard> hazards = new ArrayList<>();
-    public final List<Platform> platforms = new ArrayList<>(); // one-way (land from above)
-    public final List<Urchin> urchins = new ArrayList<>();     // enemies (touch = death)
-    public final List<Pearl> pearls = new ArrayList<>();       // hidden collectibles
+    private final List<Block> blocks = new ArrayList<>();
+    private final List<Water> waters = new ArrayList<>();
+    private final List<Waterfall> waterfalls = new ArrayList<>();
+    private final List<Finish> finishes = new ArrayList<>();
+    private final List<Hazard> hazards = new ArrayList<>();
+    private final List<Platform> platforms = new ArrayList<>(); // one-way (land from above)
+    private final List<Urchin> urchins = new ArrayList<>();     // enemies (touch = death)
+    private final List<Pearl> pearls = new ArrayList<>();       // hidden collectibles
 
     // World size in px (the camera clamps to it). Defaults to level 1's size.
-    public double width = Level.WIDTH;
-    public double height = Level.HEIGHT;
+    private double width = Level.WIDTH;
+    private double height = Level.HEIGHT;
 
     // Whether the last move landed on a one-way platform (a slam can't smash
     // through one). A slam smashes the floor only when every block under the
@@ -146,93 +147,75 @@ public final class World {
     // CRACKED blocks smashed by a slam; put back on respawn/restart so a death
     // can't leave the level unwinnable or permanently opened.
     private final List<Block> brokenBlocks = new ArrayList<>();
-    // Break events for the view: count, plus the last block that broke.
-    public int blocksBroken = 0;
-    public Block lastBrokenBlock;
 
-    // Input intent, set by the controller each frame.
-    public double moveDir = 0;       // -1 left, +1 right, 0 none
-    public boolean jumpRequested = false; // jump pressed or held (buffered for JUMP_BUFFER)
+    /**
+     * What the controller wants, set through {@link World#input()}. Held
+     * directions stay as set until changed; presses (jump, dash, slam, form)
+     * are one-shots that the next step consumes. A jump press is also
+     * remembered for {@link #JUMP_BUFFER}.
+     */
+    public static final class Input {
+        private double moveDir;                 // -1 left, +1 right, 0 none
+        private boolean up, down;               // up/jump and down held (swim, climb)
+        private boolean jump, dash, slam, form; // pressed since the last step
+
+        /** Hold a horizontal direction: -1 left, +1 right, 0 none. */
+        public void move(double dir) { moveDir = dir; }
+        /** Hold up (swim up, climb a waterfall, burst out of a pool). */
+        public void holdUp(boolean held) { up = held; }
+        /** Hold down (dive, climb down a waterfall). */
+        public void holdDown(boolean held) { down = held; }
+        /** Jump (buffered briefly if it can't happen yet). */
+        public void pressJump() { jump = true; }
+        /** Dash in the facing direction. */
+        public void pressDash() { dash = true; }
+        /** Ground slam. */
+        public void pressSlam() { slam = true; }
+        /** Toggle between the water ball and the fireball. */
+        public void pressForm() { form = true; }
+
+        private void clearPresses() { jump = dash = slam = form = false; }
+        private void clearAll() {
+            clearPresses();
+            moveDir = 0;
+            up = down = false;
+        }
+    }
+
+    private final Input input = new Input();
     private double coyoteTimer;  // > 0: recently grounded, a jump still works
     private double jumpBuffer;   // > 0: a recent jump press is waiting to fire
-    public boolean climbUp = false;  // up/jump key held (climb a waterfall)
-    public boolean climbDown = false; // down key held (descend a waterfall)
-    public boolean dashRequested = false; // dash key pressed (one-shot, like a jump)
-    public boolean slamRequested = false; // slam key pressed (one-shot)
-    public boolean formRequested = false; // form key (E) pressed (one-shot): toggles water <-> fire
 
-    // Count of form switches, so the view can react when it changes.
-    public int formSwitches = 0;
-
-    // Count of dashes started, so the view can spawn a dash burst when it changes.
-    public int dashes = 0;
-    // Slam events for the view: `slams` counts slams started, `slamBounces`
-    // counts ground impacts (with the impact point and whether it was in water).
-    public int slams = 0;
-    public int slamBounces = 0;
-    public double slamBounceX, slamBounceY;
-    public boolean slamBounceInWater;
+    // What happened during the last step (see WorldEvent); cleared as each
+    // step begins.
+    private final List<WorldEvent> events = new ArrayList<>();
 
     // Level completion. `finished` latches true the moment the player reaches a
     // finish region and only clears via restart(), so the goal can't be re-triggered. While
     // finished the player is locked into a gentle victory bob and ignores input.
     // `finishElapsed` is seconds since completion, driving the end sequence.
-    public boolean finished = false;
-    public double finishElapsed = 0;
+    private boolean finished = false;
+    private double finishElapsed = 0;
+    private double finishAnchorX, finishAnchorY;
 
     // Seconds of play since the level started or was restarted: the speedrun
     // timer. It stops when the level is finished and keeps running through a
     // death, so dying costs time. It only advances in step(), so pauses and
     // the view's hit-stop freezes don't count.
-    public double levelTime = 0;
-
-    // `pearlsCollected` counts pickups (an event counter for the view and
-    // audio, like `jumps`); `lastPearl` is the one just picked up. Whether a
-    // pearl is carried right now is Pearl.collected, cleared on death.
-    public int pearlsCollected = 0;
-    public Pearl lastPearl;
-    private double finishAnchorX, finishAnchorY;
+    private double levelTime = 0;
 
     // Death + respawn. `dead` latches when the player enters a hazard and plays
     // a short death sequence (DEATH_DURATION) before respawning at the spawn
     // point. Input is ignored while dead. `deathX/deathY` anchor the effect.
     public static final double DEATH_DURATION = 1.0; // seconds of death effect
-    public boolean dead = false;
-    public double deathElapsed = 0;
-    public double deathX, deathY;
-    // True when the death came from an enemy: instead of auto-respawning, the
-    // world stays on the "YOU DIED" screen until retry() is called.
-    public boolean killedByEnemy = false;
+    private boolean dead = false;
+    private double deathElapsed = 0;
+    private double deathX, deathY;
+    private DeathCause deathCause;
     private final double spawnX, spawnY;
 
-    // Water-exit event for view-layer effects (splash, drips). `waterExits`
-    // counts every time the player leaves a pool into open air; the view watches
-    // for it to change and spawns a splash at (waterExitX, waterExitY) on the
-    // edge they crossed. (waterExitNX, waterExitNY) is that edge's outward
-    // normal — (0,-1) out the top, (±1,0) out a side, (0,1) out the bottom —
-    // and waterExitVX/VY is the player's velocity at that moment.
-    public int waterExits = 0;
-    public double waterExitX, waterExitY;
-    public double waterExitNX, waterExitNY;
-    public double waterExitVX, waterExitVY;
-
-    // More events for the view and the audio (counters, watched the same way):
-    // `jumps` counts land jumps; `landings` counts touching down after being
-    // airborne (not slam bounces, which have their own event), with the fall
-    // speed just before impact; `liquidEntries` counts plunging into the
-    // liquid your form swims in, with its kind and the entry speed;
-    // `respawns` counts every return to the spawn (auto-respawn or restart).
-    public int jumps = 0;
-    public int landings = 0;
-    public double landingSpeed;
-    public int liquidEntries = 0;
-    public Water.Kind liquidEntryKind;
-    public double liquidEntrySpeed;
-    public int respawns = 0;
-
-    /** What killed the player, set whenever {@link #dead} latches. */
+    /** What killed the player. */
     public enum DeathCause { PIT, URCHIN, DOUSED, BOILED }
-    public DeathCause deathCause;
 
     public World(Player player) {
         this.player = player;
@@ -251,6 +234,44 @@ public final class World {
     public void addPlatform(Platform pf) { platforms.add(pf); }
     public void addUrchin(Urchin u) { urchins.add(u); }
     public void addPearl(Pearl p) { pearls.add(p); }
+
+    // Read-only views of the level's contents (blocks changes as slabs break).
+    public List<Block> blocks() { return Collections.unmodifiableList(blocks); }
+    public List<Water> waters() { return Collections.unmodifiableList(waters); }
+    public List<Waterfall> waterfalls() { return Collections.unmodifiableList(waterfalls); }
+    public List<Finish> finishes() { return Collections.unmodifiableList(finishes); }
+    public List<Hazard> hazards() { return Collections.unmodifiableList(hazards); }
+    public List<Platform> platforms() { return Collections.unmodifiableList(platforms); }
+    public List<Urchin> urchins() { return Collections.unmodifiableList(urchins); }
+    public List<Pearl> pearls() { return Collections.unmodifiableList(pearls); }
+
+    /** The controls: set them before each {@link #step}. */
+    public Input input() { return input; }
+
+    /** What happened during the most recent {@link #step} (empty before the first). */
+    public List<WorldEvent> events() { return List.copyOf(events); }
+
+    /** True once the player has landed on the flag (until {@link #restart}). */
+    public boolean isFinished() { return finished; }
+    /** Seconds since the level was finished (drives the victory screen). */
+    public double finishElapsed() { return finishElapsed; }
+    /** The speedrun timer: seconds of play since the level started or restarted. */
+    public double levelTime() { return levelTime; }
+
+    /** True from a death until the respawn (or, for an urchin, until {@link #retry}). */
+    public boolean isDead() { return dead; }
+    /** Seconds since the death. */
+    public double deathElapsed() { return deathElapsed; }
+    /** Where the player died (centre). */
+    public double deathX() { return deathX; }
+    public double deathY() { return deathY; }
+    /** What killed the player (the most recent death). */
+    public DeathCause deathCause() { return deathCause; }
+    /** True for an urchin death, which waits on the "YOU DIED" screen for a retry. */
+    public boolean killedByEnemy() { return dead && deathCause == DeathCause.URCHIN; }
+
+    public double width() { return width; }
+    public double height() { return height; }
 
     /** True while the player carries this level's pearl (picked up this life). */
     public boolean carryingPearl() {
@@ -280,12 +301,12 @@ public final class World {
 
     /** Advance the simulation by {@code dt} seconds. */
     public void step(double dt) {
+        events.clear();
         if (finished) {
             // Victory: input is ignored and the player holds still at the flag,
             // so the level can't be disturbed or the goal re-triggered.
             finishElapsed += dt;
-            moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
+            input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
             player.dashTime = 0;
             player.slamBoost = 0;
@@ -303,32 +324,32 @@ public final class World {
             // Death sequence: frozen at the death spot, input ignored, then
             // respawn at the start once the effect has played out.
             deathElapsed += dt;
-            moveDir = 0;
-            jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
+            input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
             player.dashTime = 0;
             player.slamBoost = 0;
             player.vel.x = player.vel.y = 0;
             player.pos.x = deathX;
             player.pos.y = deathY;
-            if (!killedByEnemy && deathElapsed >= DEATH_DURATION) {
+            if (deathCause != DeathCause.URCHIN && deathElapsed >= DEATH_DURATION) {
                 respawn();
+                events.add(new WorldEvent.Respawned());
             }
             return;
         }
 
         // Remember a jump press for a moment, so one made just before landing
         // (or between two steps) still fires.
-        jumpBuffer = jumpRequested ? JUMP_BUFFER : Math.max(0, jumpBuffer - dt);
-        jumpRequested = false;
+        jumpBuffer = input.jump ? JUMP_BUFFER : Math.max(0, jumpBuffer - dt);
+        input.jump = false;
 
         // E toggles the form. It is applied before the medium is read, so the
         // new form swims (or drowns) from this very step on.
-        if (formRequested) {
+        if (input.form) {
             player.form = player.form == Player.Form.WATER ? Player.Form.FIRE : Player.Form.WATER;
-            formSwitches++;
+            events.add(new WorldEvent.FormSwitched(player.form));
         }
-        formRequested = false;
+        input.form = false;
 
         // Determine medium from current position (own liquid + previous grounded state).
         player.inWater = overlapsOwnLiquid();
@@ -349,7 +370,7 @@ public final class World {
         updateSlam(dt);
         if (!player.dashing()) {
             // Ease horizontal velocity toward the intended speed for this medium.
-            player.vel.x = steerHorizontal(player.vel.x, moveDir * activeMoveSpeed() + flowX, dt);
+            player.vel.x = steerHorizontal(player.vel.x, input.moveDir * activeMoveSpeed() + flowX, dt);
         }
 
         Player.Medium medium = player.medium();
@@ -363,9 +384,9 @@ public final class World {
         } else if (medium == Player.Medium.WATERFALL) {
             // Cling to the rushing water: climb slowly up/down, or slip gently.
             // Gravity is ignored while clinging.
-            if (climbUp && !climbDown) {
+            if (input.up && !input.down) {
                 player.vel.y = -CLIMB_SPEED;
-            } else if (climbDown && !climbUp) {
+            } else if (input.down && !input.up) {
                 player.vel.y = CLIMB_SPEED;
             } else {
                 player.vel.y = WATERFALL_SLIP;
@@ -379,9 +400,9 @@ public final class World {
             // you were going — no sudden snap. With no input the body sinks
             // gently under reduced, damped gravity.
             // A vertical current offsets all of it (drag pulls toward the flow).
-            if (climbUp && !climbDown) {
+            if (input.up && !input.down) {
                 player.vel.y = approach(player.vel.y, -WATER_SWIM_UP_SPEED + flowY, WATER_SWIM_ACCEL * dt);
-            } else if (climbDown && !climbUp) {
+            } else if (input.down && !input.up) {
                 player.vel.y = approach(player.vel.y, WATER_SWIM_DOWN_SPEED + flowY, WATER_SWIM_ACCEL * dt);
             } else {
                 player.vel.y += GRAVITY * WATER_GRAVITY_SCALE * dt;
@@ -395,7 +416,7 @@ public final class World {
                 player.vel.y = -JUMP_SPEED;
                 player.onGround = false;
                 jumpBuffer = coyoteTimer = 0;
-                jumps++;
+                events.add(new WorldEvent.Jumped(player.form));
             }
             player.vel.y += GRAVITY * dt;
         }
@@ -449,16 +470,13 @@ public final class World {
         // Touching down after being airborne (a slam's bounce clears onGround,
         // so it isn't counted here).
         if (player.onGround && !wasGrounded) {
-            landings++;
-            landingSpeed = Math.max(0, fallSpeed);
+            events.add(new WorldEvent.Landed(Math.max(0, fallSpeed), player.inWater));
         }
         // Plunging into your own liquid from outside it.
         if (!enteredStepInWater && player.inWater && !player.onWaterfall) {
             Water w = deepestWater();
             if (w != null) {
-                liquidEntries++;
-                liquidEntryKind = w.kind;
-                liquidEntrySpeed = Math.hypot(player.vel.x, player.vel.y);
+                events.add(new WorldEvent.LiquidEntered(w.kind, Math.hypot(player.vel.x, player.vel.y)));
             }
         }
 
@@ -475,7 +493,7 @@ public final class World {
         // while jump was held, launch them with a strong exit burst. (Not when
         // dashing out sideways — the dash stays a straight line.) A geyser can
         // already have you rising faster than the burst; that speed is kept.
-        if (enteredStepInWater && !player.inWater && !player.onWaterfall && climbUp
+        if (enteredStepInWater && !player.inWater && !player.onWaterfall && input.up
                 && !player.dashing()) {
             player.vel.y = Math.min(player.vel.y, -WATER_EXIT_JUMP_SPEED);
             player.onGround = false;
@@ -497,8 +515,7 @@ public final class World {
         for (Pearl pearl : pearls) {
             if (!pearl.collected && Collision.intersects(player, pearl)) {
                 pearl.collected = true;
-                pearlsCollected++;
-                lastPearl = pearl;
+                events.add(new WorldEvent.PearlCollected(pearl));
             }
         }
 
@@ -511,6 +528,7 @@ public final class World {
             finishElapsed = 0;
             finishAnchorX = player.pos.x;
             finishAnchorY = player.pos.y;
+            events.add(new WorldEvent.Finished(levelTime, carryingPearl()));
         } else if (touchesUrchin()) {
             die(DeathCause.URCHIN);
         } else if (overlapsAny(hazards)) {
@@ -526,21 +544,21 @@ public final class World {
      * active dash is ticked down after movement in {@link #step}.
      */
     private void updateDash(double dt) {
-        if (!player.dashing() && moveDir != 0) {
-            player.facing = moveDir > 0 ? 1 : -1;
+        if (!player.dashing() && input.moveDir != 0) {
+            player.facing = input.moveDir > 0 ? 1 : -1;
         }
         player.dashCooldown = Math.max(0, player.dashCooldown - dt);
         if (player.onGround || player.inWater || player.onWaterfall) {
             player.dashReady = true;
         }
 
-        if (dashRequested && !player.dashing() && !player.slamming()
+        if (input.dash && !player.dashing() && !player.slamming()
                 && player.dashReady && player.dashCooldown == 0) {
             player.dashTime = DASH_DURATION;
             player.dashReady = false;
-            dashes++;
+            events.add(new WorldEvent.Dashed(player.pos.x, player.pos.y, player.facing));
         }
-        dashRequested = false;
+        input.dash = false;
     }
 
     /**
@@ -552,15 +570,15 @@ public final class World {
         if (!player.slamming() && (player.onGround || player.inWater || player.onWaterfall)) {
             player.slamReady = true;
         }
-        if (slamRequested && !player.slamming() && !player.dashing() && player.slamReady
+        if (input.slam && !player.slamming() && !player.dashing() && player.slamReady
                 && player.slamCooldown == 0 && !player.onGround && !player.onWaterfall) {
             player.slamBoost = SLAM_SPEED;
             player.vel.y = Math.max(0, player.vel.y); // kill any rise: straight down
             player.slamReady = false;
             jumpBuffer = coyoteTimer = 0;
-            slams++;
+            events.add(new WorldEvent.SlamStarted(player.pos.x, player.pos.y));
         }
-        slamRequested = false;
+        input.slam = false;
     }
 
     /**
@@ -574,10 +592,7 @@ public final class World {
         player.vel.y = -(wet ? SLAM_WATER_BOUNCE_SPEED : SLAM_BOUNCE_SPEED);
         player.onGround = false;
         player.dashReady = true;
-        slamBounces++;
-        slamBounceX = player.pos.x;
-        slamBounceY = player.bottom();
-        slamBounceInWater = wet;
+        events.add(new WorldEvent.SlamBounced(player.pos.x, player.bottom(), wet));
         endSlam();
     }
 
@@ -605,9 +620,8 @@ public final class World {
         for (Block b : support) {
             blocks.remove(b);
             brokenBlocks.add(b);
-            blocksBroken++;
-            lastBrokenBlock = b;
         }
+        events.add(new WorldEvent.BlocksBroken(List.copyOf(support)));
         player.onGround = false;
         return true;
     }
@@ -630,10 +644,10 @@ public final class World {
         player.slamBoost = 0;
         dead = true;
         deathCause = cause;
-        killedByEnemy = cause == DeathCause.URCHIN;
         deathElapsed = 0;
         deathX = player.pos.x;
         deathY = player.pos.y;
+        events.add(new WorldEvent.Died(cause, deathX, deathY));
     }
 
     private boolean touchesUrchin() {
@@ -657,20 +671,20 @@ public final class World {
      * surface wins a corner exit, since that's the usual way out).
      */
     private void recordWaterExit(Water w) {
-        waterExits++;
-        waterExitVX = player.vel.x;
-        waterExitVY = player.vel.y;
+        double vx = player.vel.x, vy = player.vel.y;
         double cx = Math.max(w.left(), Math.min(w.right(), player.pos.x));
         double cy = Math.max(w.top(), Math.min(w.bottom(), player.pos.y));
+        WorldEvent e;
         if (player.bottom() <= w.top()) {
-            waterExitX = cx; waterExitY = w.top();    waterExitNX = 0;  waterExitNY = -1;
+            e = new WorldEvent.WaterExited(cx, w.top(), 0, -1, vx, vy);
         } else if (player.top() >= w.bottom()) {
-            waterExitX = cx; waterExitY = w.bottom(); waterExitNX = 0;  waterExitNY = 1;
+            e = new WorldEvent.WaterExited(cx, w.bottom(), 0, 1, vx, vy);
         } else if (player.right() <= w.left()) {
-            waterExitX = w.left();  waterExitY = cy;  waterExitNX = -1; waterExitNY = 0;
+            e = new WorldEvent.WaterExited(w.left(), cy, -1, 0, vx, vy);
         } else {
-            waterExitX = w.right(); waterExitY = cy;  waterExitNX = 1;  waterExitNY = 0;
+            e = new WorldEvent.WaterExited(w.right(), cy, 1, 0, vx, vy);
         }
+        events.add(e);
     }
 
     /** Restart the level after completion: clear the win latch and respawn. */
@@ -678,8 +692,8 @@ public final class World {
         finished = false;
         finishElapsed = 0;
         levelTime = 0;
-        moveDir = 0;
-        jumpRequested = climbUp = climbDown = dashRequested = slamRequested = formRequested = false;
+        input.clearAll();
+        events.clear(); // a restart is the caller's own doing: nothing to report
         respawn();
     }
 
@@ -700,10 +714,8 @@ public final class World {
 
     /** Return the player to the spawn point with cleared motion/medium state. */
     private void respawn() {
-        respawns++;
         jumpBuffer = coyoteTimer = 0;
         dead = false;
-        killedByEnemy = false;
         deathElapsed = 0;
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
         for (Pearl pearl : pearls) pearl.collected = false; // a carried pearl is dropped

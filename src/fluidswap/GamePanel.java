@@ -36,7 +36,6 @@ public final class GamePanel extends JPanel {
 
     private World world;
     private int levelIndex; // 0-based, see Level.build(int)
-    private int seenBlocksBroken;
 
     private boolean left, right, jump, down;
     private boolean dashHeld; // F is down (a dash fires once per press, not on key repeat)
@@ -57,18 +56,15 @@ public final class GamePanel extends JPanel {
 
     // Short fade-in played right after a respawn (view-layer only).
     private static final double RESPAWN_FADE = 0.4;
-    private boolean prevDead;
 
     // Speedrun timer: the World counts play time; when a level is finished the
     // run is recorded here and checked against the saved best.
-    private boolean prevFinished;
     private double runTime;      // the finished run's time (s)
     private double prevBest;     // the best before this run (s), or -1
     private boolean newBest;     // this run set a new best
 
     // Hidden pearls (view side). The carried pearl trails behind the orb,
     // eased toward a spot over its shoulder; picking one up throws sparkles.
-    private int seenPearls;
     private boolean pearlThisRun;   // the finished run carried the pearl
     private boolean firstPearl;     // ...and it was the first time it was found
     private double carryX, carryY;  // the carried pearl's drawn position (world px)
@@ -84,7 +80,6 @@ public final class GamePanel extends JPanel {
     private static final double SPLASH_COOLDOWN = 0.15;  // ignore surface jitter
     private final List<Droplet> droplets = new ArrayList<>();
     private final Random fx = new Random();
-    private int seenWaterExits;
     private double dripTime, dripAccum, splashCooldown;
 
     // "Play Again" button on the victory overlay (screen space). It fades in
@@ -160,7 +155,6 @@ public final class GamePanel extends JPanel {
     // path, plus a puff of void smoke where it starts.
     private static final double GHOST_LIFE = 0.22;
     private final List<double[]> ghosts = new ArrayList<>(); // {x, y, life}
-    private int seenDashes;
 
     // Slam effects (view-layer only): the dash afterimages are reused for the
     // vertical streak; an impact leaves a flat shockwave spreading along the
@@ -176,7 +170,6 @@ public final class GamePanel extends JPanel {
     private double shakeMag;             // peak offset in world px
     private double shakeX, shakeY;       // this tick's offset
     private final List<double[]> shocks = new ArrayList<>();
-    private int seenSlams, seenSlamBounces;
 
     // Debug mode (./debug.sh): outline every hitbox and trigger region. Only
     // available when launched with --debug; H toggles the overlay there.
@@ -226,7 +219,7 @@ public final class GamePanel extends JPanel {
                     pauseKey(c);
                     return;
                 }
-                if ((c == KeyEvent.VK_ESCAPE || c == KeyEvent.VK_P) && !world.finished) {
+                if ((c == KeyEvent.VK_ESCAPE || c == KeyEvent.VK_P) && !world.isFinished()) {
                     setPaused(true);
                     return;
                 }
@@ -322,7 +315,7 @@ public final class GamePanel extends JPanel {
         // happens to the player while you aren't looking.
         addFocusListener(new FocusAdapter() {
             @Override public void focusLost(FocusEvent e) {
-                if (!inMenu && !paused && !world.finished) setPaused(true);
+                if (!inMenu && !paused && !world.isFinished()) setPaused(true);
             }
         });
 
@@ -434,26 +427,26 @@ public final class GamePanel extends JPanel {
                 // Latch the press itself, so a tap that starts and ends
                 // between two steps still jumps (World buffers it briefly).
                 if (down && !jump) {
-                    world.jumpRequested = true;
+                    world.input().pressJump();
                 }
                 jump = down;
             }
             case KeyEvent.VK_DOWN, KeyEvent.VK_S -> this.down = down;
             case KeyEvent.VK_F -> {
                 if (down && !dashHeld) {
-                    world.dashRequested = true;
+                    world.input().pressDash();
                 }
                 dashHeld = down;
             }
             case KeyEvent.VK_T -> {
                 if (down && !slamHeld) {
-                    world.slamRequested = true;
+                    world.input().pressSlam();
                 }
                 slamHeld = down;
             }
             case KeyEvent.VK_E -> {
                 if (down && !formHeld) {
-                    world.formRequested = true;
+                    world.input().pressForm();
                 }
                 formHeld = down;
             }
@@ -462,10 +455,10 @@ public final class GamePanel extends JPanel {
 
     /** True when the victory "Play Again" or the death "Retry" button is clickable. */
     private boolean buttonReady() {
-        if (world.finished) {
-            return world.finishElapsed >= BUTTON_DELAY;
+        if (world.isFinished()) {
+            return world.finishElapsed() >= BUTTON_DELAY;
         }
-        return world.dead && world.killedByEnemy && world.deathElapsed >= DIED_BUTTON_DELAY;
+        return world.isDead() && world.killedByEnemy() && world.deathElapsed() >= DIED_BUTTON_DELAY;
     }
 
     /** True on the last level (its victory button returns to level 1). */
@@ -479,7 +472,7 @@ public final class GamePanel extends JPanel {
      */
     private void playAgain() {
         audio.play(Sfx.UI_SELECT);
-        if (world.finished) {
+        if (world.isFinished()) {
             loadLevel(lastLevel() ? 0 : levelIndex + 1);
         } else {
             world.restart();
@@ -501,21 +494,13 @@ public final class GamePanel extends JPanel {
 
     /** Clear per-run state (inputs, effects, camera) at the start of a level or retry. */
     private void resetRunState() {
-        seenBlocksBroken = world.blocksBroken;
         left = right = jump = down = dashHeld = slamHeld = formHeld = false;
         droplets.clear();
         ghosts.clear();
         shocks.clear();
-        seenDashes = world.dashes;
-        seenSlams = world.slams;
-        seenSlamBounces = world.slamBounces;
         dripTime = dripAccum = splashCooldown = 0;
-        seenWaterExits = world.waterExits;
-        prevDead = false;
-        prevFinished = world.finished;
         newBest = false;
         pearlThisRun = firstPearl = false;
-        seenPearls = world.pearlsCollected;
         carryInit = false;
         sparkles.clear();
         respawnFade = RESPAWN_FADE; // fade in at the spawn like a respawn
@@ -540,36 +525,19 @@ public final class GamePanel extends JPanel {
             hitStop = Math.max(0, hitStop - dt); // frozen on the impact frame
             return;
         }
-        world.moveDir = (right ? 1 : 0) - (left ? 1 : 0);
+        world.input().move((right ? 1 : 0) - (left ? 1 : 0));
         if (jump) {
-            world.jumpRequested = true;
+            world.input().pressJump();
         }
-        world.climbUp = jump;    // hold up/jump to climb a waterfall
-        world.climbDown = down;  // hold down to descend a waterfall
-        boolean wasDead = prevDead;
+        world.input().holdUp(jump);    // hold up/jump to climb a waterfall
+        world.input().holdDown(down);  // hold down to descend a waterfall
         world.step(dt);
-        if (wasDead && !world.dead) {
-            respawnFade = RESPAWN_FADE; // just respawned: fade back in from dark
-        }
-        if (!wasDead && world.dead) {
-            if (world.deathCause == World.DeathCause.PIT) {
-                shake(4, 0.25); // a fall into the void: just a shudder
-            } else {
-                impact(0.10, 9, 0.35); // pricked, doused or boiled: a sharp hit
-            }
+        for (WorldEvent e : world.events()) {
+            onEvent(e);
         }
         if (respawnFade > 0) {
             respawnFade = Math.max(0, respawnFade - dt);
         }
-        prevDead = world.dead;
-        if (!prevFinished && world.finished) {
-            runTime = world.levelTime;
-            prevBest = settings.bestTime(levelIndex);
-            newBest = settings.recordTime(levelIndex, runTime);
-            pearlThisRun = world.carryingPearl();
-            firstPearl = pearlThisRun && settings.recordPearl(levelIndex);
-        }
-        prevFinished = world.finished;
         gameAudio.update(world, lastLevel());
         updatePearlFx(dt);
         updateDashFx(dt);
@@ -579,29 +547,70 @@ public final class GamePanel extends JPanel {
         frame++;
     }
 
-    /** Puff of smoke when a dash starts; afterimages while it runs; age them. */
+    /**
+     * React to one thing that happened in the world's last step: the bursts,
+     * shakes and screens that start at that moment. (Continuous effects, like
+     * the dash's afterimages, follow the player's state in the update methods.)
+     */
+    private void onEvent(WorldEvent e) {
+        if (e instanceof WorldEvent.Dashed d) {
+            dashPuff(d);
+        } else if (e instanceof WorldEvent.SlamStarted s) {
+            slamPuff(s);
+        } else if (e instanceof WorldEvent.SlamBounced b) {
+            slamImpactFx(b);
+        } else if (e instanceof WorldEvent.BlocksBroken b) {
+            for (Block blk : b.blocks()) smashFx(blk);
+            impact(0.07, 10, 0.3);
+        } else if (e instanceof WorldEvent.PearlCollected pc) {
+            pearlPickupFx(pc.pearl());
+        } else if (e instanceof WorldEvent.WaterExited x) {
+            if (splashCooldown == 0) {
+                spawnSplash(x);
+                splashCooldown = SPLASH_COOLDOWN;
+            }
+        } else if (e instanceof WorldEvent.Died d) {
+            if (d.cause() == World.DeathCause.PIT) {
+                shake(4, 0.25); // a fall into the void: just a shudder
+            } else {
+                impact(0.10, 9, 0.35); // pricked, doused or boiled: a sharp hit
+            }
+        } else if (e instanceof WorldEvent.Respawned) {
+            respawnFade = RESPAWN_FADE; // back at the spawn: fade in from dark
+        } else if (e instanceof WorldEvent.Finished f) {
+            runTime = f.time();
+            prevBest = settings.bestTime(levelIndex);
+            newBest = settings.recordTime(levelIndex, runTime);
+            pearlThisRun = f.withPearl();
+            firstPearl = pearlThisRun && settings.recordPearl(levelIndex);
+        }
+    }
+
+    /** A puff of void smoke where a dash starts, blown back behind it. */
+    private void dashPuff(WorldEvent.Dashed e) {
+        double r = world.player.radius;
+        for (int i = 0; i < 14; i++) {
+            Droplet d = new Droplet();
+            d.smoke = true;
+            d.x = e.x() - e.facing() * r * 0.6 + (fx.nextDouble() - 0.5) * 8;
+            d.y = e.y() + (fx.nextDouble() - 0.5) * r * 1.6;
+            d.vx = -e.facing() * (60 + fx.nextDouble() * 160);
+            d.vy = (fx.nextDouble() - 0.5) * 120 - 30;
+            d.life = d.maxLife = 0.3 + fx.nextDouble() * 0.3;
+            d.size = 1 + fx.nextInt(2);
+            droplets.add(d);
+        }
+    }
+
+    /** The dash's afterimages while it runs; age them. */
     private void updateDashFx(double dt) {
         Player p = world.player;
-        if (world.dashes != seenDashes) {
-            seenDashes = world.dashes;
-            for (int i = 0; i < 14; i++) {
-                Droplet d = new Droplet();
-                d.smoke = true;
-                d.x = p.pos.x - p.facing * p.radius * 0.6 + (fx.nextDouble() - 0.5) * 8;
-                d.y = p.pos.y + (fx.nextDouble() - 0.5) * p.radius * 1.6;
-                d.vx = -p.facing * (60 + fx.nextDouble() * 160);
-                d.vy = (fx.nextDouble() - 0.5) * 120 - 30;
-                d.life = d.maxLife = 0.3 + fx.nextDouble() * 0.3;
-                d.size = 1 + fx.nextInt(2);
-                droplets.add(d);
-            }
-        }
         for (Iterator<double[]> it = ghosts.iterator(); it.hasNext(); ) {
             double[] gh = it.next();
             gh[2] -= dt;
             if (gh[2] <= 0) it.remove();
         }
-        if (p.dashing() && !world.dead) {
+        if (p.dashing() && !world.isDead()) {
             ghosts.add(new double[] {p.pos.x, p.pos.y, GHOST_LIFE});
             // A thin streak of wisps shed from the trailing edge.
             Droplet d = new Droplet();
@@ -622,58 +631,11 @@ public final class GamePanel extends JPanel {
      */
     private void updateSlamFx(double dt) {
         Player p = world.player;
-        if (world.slams != seenSlams) {
-            seenSlams = world.slams;
-            for (int i = 0; i < 10; i++) {
-                Droplet d = new Droplet();
-                d.smoke = true;
-                d.x = p.pos.x + (fx.nextDouble() - 0.5) * p.radius * 1.6;
-                d.y = p.pos.y - p.radius * 0.6;
-                d.vx = (fx.nextDouble() - 0.5) * 160;
-                d.vy = -(40 + fx.nextDouble() * 120);
-                d.life = d.maxLife = 0.25 + fx.nextDouble() * 0.25;
-                d.size = 1 + fx.nextInt(2);
-                droplets.add(d);
-            }
-        }
-        if (p.slamming() && !world.dead) {
+        if (p.slamming() && !world.isDead()) {
             // Denser while the boost is strong; thins out as it decays.
             if (p.slamBoost > World.SLAM_SPEED * 0.25 || frame % 2 == 0) {
                 ghosts.add(new double[] {p.pos.x, p.pos.y, GHOST_LIFE});
             }
-        }
-        if (world.slamBounces != seenSlamBounces) {
-            seenSlamBounces = world.slamBounces;
-            boolean wet = world.slamBounceInWater;
-            double x = world.slamBounceX, y = world.slamBounceY;
-            if (wet) impact(0.03, 3, 0.15); else impact(0.05, 7, 0.25);
-            shocks.add(new double[] {x, y, SHOCK_LIFE, wet ? 1 : 0});
-            int count = wet ? 10 : 20;
-            for (int i = 0; i < count; i++) {
-                double side = fx.nextBoolean() ? 1 : -1;
-                if (wet) {
-                    // Bubbly churn off the pool floor: slow, pale.
-                    addDroplet(x + side * fx.nextDouble() * p.radius, y - 2,
-                            side * (40 + fx.nextDouble() * 120), -(60 + fx.nextDouble() * 140),
-                            0.3 + fx.nextDouble() * 0.2, 2 + fx.nextDouble() * 2);
-                } else {
-                    // Marble chips and void dust thrown out low along the floor.
-                    Droplet d = new Droplet();
-                    d.smoke = i % 2 == 0;
-                    d.x = x + side * fx.nextDouble() * p.radius;
-                    d.y = y - 2;
-                    d.vx = side * (120 + fx.nextDouble() * 260);
-                    d.vy = -(80 + fx.nextDouble() * (d.smoke ? 80 : 320));
-                    d.life = d.maxLife = 0.3 + fx.nextDouble() * 0.3;
-                    d.size = d.smoke ? 1 + fx.nextInt(2) : 2 + fx.nextDouble() * 4;
-                    droplets.add(d);
-                }
-            }
-        }
-        if (world.blocksBroken != seenBlocksBroken) {
-            seenBlocksBroken = world.blocksBroken;
-            smashFx(world.lastBrokenBlock);
-            impact(0.07, 10, 0.3);
         }
         for (Iterator<double[]> it = shocks.iterator(); it.hasNext(); ) {
             double[] sh = it.next();
@@ -682,25 +644,69 @@ public final class GamePanel extends JPanel {
         }
     }
 
-    /** Sparkles on a pearl pickup, and the carried pearl easing after the orb. */
-    private void updatePearlFx(double dt) {
-        if (world.pearlsCollected != seenPearls) {
-            seenPearls = world.pearlsCollected;
-            Pearl pl = world.lastPearl;
-            if (pl != null) {
-                for (int i = 0; i < 18; i++) {
-                    double a = i * 2 * Math.PI / 18 + fx.nextDouble() * 0.3;
-                    double sp = 90 + fx.nextDouble() * 160;
-                    sparkles.add(new double[] {pl.centerX(), pl.centerY(), Math.cos(a) * sp,
-                            Math.sin(a) * sp, SPARKLE_LIFE * (0.6 + fx.nextDouble() * 0.4)});
-                }
-                carryX = pl.centerX();
-                carryY = pl.centerY();
-                carryInit = true;
-                hitStop = Math.max(hitStop, 0.04);
-                showToast("PEARL! CARRY IT TO THE FLAG");
+    /** A puff above the orb as a slam starts. */
+    private void slamPuff(WorldEvent.SlamStarted e) {
+        double r = world.player.radius;
+        for (int i = 0; i < 10; i++) {
+            Droplet d = new Droplet();
+            d.smoke = true;
+            d.x = e.x() + (fx.nextDouble() - 0.5) * r * 1.6;
+            d.y = e.y() - r * 0.6;
+            d.vx = (fx.nextDouble() - 0.5) * 160;
+            d.vy = -(40 + fx.nextDouble() * 120);
+            d.life = d.maxLife = 0.25 + fx.nextDouble() * 0.25;
+            d.size = 1 + fx.nextInt(2);
+            droplets.add(d);
+        }
+    }
+
+    /** A slam's impact: hit-stop and shake, a shockwave along the floor, and debris (or churn). */
+    private void slamImpactFx(WorldEvent.SlamBounced e) {
+        Player p = world.player;
+        boolean wet = e.inWater();
+        double x = e.x(), y = e.y();
+        if (wet) impact(0.03, 3, 0.15); else impact(0.05, 7, 0.25);
+        shocks.add(new double[] {x, y, SHOCK_LIFE, wet ? 1 : 0});
+        int count = wet ? 10 : 20;
+        for (int i = 0; i < count; i++) {
+            double side = fx.nextBoolean() ? 1 : -1;
+            if (wet) {
+                // Bubbly churn off the pool floor: slow, pale.
+                addDroplet(x + side * fx.nextDouble() * p.radius, y - 2,
+                        side * (40 + fx.nextDouble() * 120), -(60 + fx.nextDouble() * 140),
+                        0.3 + fx.nextDouble() * 0.2, 2 + fx.nextDouble() * 2);
+            } else {
+                // Marble chips and void dust thrown out low along the floor.
+                Droplet d = new Droplet();
+                d.smoke = i % 2 == 0;
+                d.x = x + side * fx.nextDouble() * p.radius;
+                d.y = y - 2;
+                d.vx = side * (120 + fx.nextDouble() * 260);
+                d.vy = -(80 + fx.nextDouble() * (d.smoke ? 80 : 320));
+                d.life = d.maxLife = 0.3 + fx.nextDouble() * 0.3;
+                d.size = d.smoke ? 1 + fx.nextInt(2) : 2 + fx.nextDouble() * 4;
+                droplets.add(d);
             }
         }
+    }
+
+    /** A pearl pickup: sparkles, a moment of hit-stop and a toast; the pearl starts trailing from its spot. */
+    private void pearlPickupFx(Pearl pl) {
+        for (int i = 0; i < 18; i++) {
+            double a = i * 2 * Math.PI / 18 + fx.nextDouble() * 0.3;
+            double sp = 90 + fx.nextDouble() * 160;
+            sparkles.add(new double[] {pl.centerX(), pl.centerY(), Math.cos(a) * sp,
+                    Math.sin(a) * sp, SPARKLE_LIFE * (0.6 + fx.nextDouble() * 0.4)});
+        }
+        carryX = pl.centerX();
+        carryY = pl.centerY();
+        carryInit = true;
+        hitStop = Math.max(hitStop, 0.04);
+        showToast("PEARL! CARRY IT TO THE FLAG");
+    }
+
+    /** The pickup sparkles, and the carried pearl easing after the orb. */
+    private void updatePearlFx(double dt) {
         for (Iterator<double[]> it = sparkles.iterator(); it.hasNext(); ) {
             double[] sp = it.next();
             sp[0] += sp[2] * dt;
@@ -775,19 +781,12 @@ public final class GamePanel extends JPanel {
     /** Spawn a splash when the player leaves water, then advance all particles. */
     private void updateSplash(double dt) {
         splashCooldown = Math.max(0, splashCooldown - dt);
-        if (world.waterExits != seenWaterExits) {
-            seenWaterExits = world.waterExits;
-            if (splashCooldown == 0) {
-                spawnSplash();
-                splashCooldown = SPLASH_COOLDOWN;
-            }
-        }
 
         // While still wet, the player sheds the odd drip as they fly.
         Player p = world.player;
         if (dripTime > 0) {
             dripTime = Math.max(0, dripTime - dt);
-            if (p.inWater || world.dead) {
+            if (p.inWater || world.isDead()) {
                 dripTime = 0;
             } else {
                 dripAccum += dt * 30 * (dripTime / DRIP_DURATION); // tapers off
@@ -825,11 +824,11 @@ public final class GamePanel extends JPanel {
      * Burst of droplets thrown out of whichever edge the player left through,
      * scaled by how hard they were moving out of it.
      */
-    private void spawnSplash() {
-        double x = world.waterExitX, y = world.waterExitY;
-        double nx = world.waterExitNX, ny = world.waterExitNY; // outward normal
-        double tx = -ny, ty = nx;                                // along the edge
-        double vx = world.waterExitVX, vy = world.waterExitVY;
+    private void spawnSplash(WorldEvent.WaterExited e) {
+        double x = e.x(), y = e.y();
+        double nx = e.nx(), ny = e.ny(); // outward normal
+        double tx = -ny, ty = nx;        // along the edge
+        double vx = e.vx(), vy = e.vy();
 
         // Power from speed out through the edge: the surface is judged against
         // the exit burst, a side against top swim speed.
@@ -871,8 +870,8 @@ public final class GamePanel extends JPanel {
         int viewH = getHeight() > 0 ? getHeight() : VIEW_HEIGHT;
         Player p = world.player;
 
-        double targetX = clampCam(p.pos.x - viewW / 2.0, (int) world.width, viewW);
-        double targetY = clampCam(p.pos.y - viewH / 2.0, (int) world.height, viewH);
+        double targetX = clampCam(p.pos.x - viewW / 2.0, (int) world.width(), viewW);
+        double targetY = clampCam(p.pos.y - viewH / 2.0, (int) world.height(), viewH);
 
         if (!camInit) {              // snap on the first frame, then ease
             camX = targetX;
@@ -969,36 +968,36 @@ public final class GamePanel extends JPanel {
         double vl = camGX * PX - CULL_MARGIN, vt = camGY * PX - CULL_MARGIN;
         double vr = camGX * PX + viewW + CULL_MARGIN, vb = camGY * PX + viewH + CULL_MARGIN;
 
-        for (Waterfall f : world.waterfalls) {
+        for (Waterfall f : world.waterfalls()) {
             if (f.overlaps(vl, vt, vr, vb)) drawWaterfall(c, f);
         }
-        for (Water w : world.waters) {
+        for (Water w : world.waters()) {
             if (w.overlaps(vl, vt, vr, vb)) {
                 if (w.kind == Water.Kind.LAVA) drawLava(c, w); else drawWater(c, w);
             }
         }
-        for (Block b : world.blocks) {
+        for (Block b : world.blocks()) {
             if (b.overlaps(vl, vt, vr, vb)) {
                 c.drawImage(blockSprite(b), gx(b.x) - BLOCK_PAD, gx(b.y) - BLOCK_PAD, null);
             }
         }
-        for (Hazard h : world.hazards) {
+        for (Hazard h : world.hazards()) {
             if (h.overlaps(vl, vt, vr, vb)) drawHazard(c, h);
         }
-        for (Platform pf : world.platforms) {
+        for (Platform pf : world.platforms()) {
             if (pf.right() < vl || pf.left() > vr || pf.top() < vt || pf.top() > vb) continue;
             drawPlatform(c, pf);
         }
-        for (Urchin u : world.urchins) {
+        for (Urchin u : world.urchins()) {
             double o = u.outerRadius();
             if (u.x + o < vl || u.x - o > vr || u.y + o < vt || u.y - o > vb) continue;
             drawUrchin(c, u);
         }
-        for (Finish gf : world.finishes) {
+        for (Finish gf : world.finishes()) {
             if (gf.overlaps(vl, vt, vr, vb)) drawFinish(c, gf);
         }
         boolean foundBefore = settings.pearlFound(levelIndex);
-        for (Pearl pl : world.pearls) {
+        for (Pearl pl : world.pearls()) {
             if (!pl.collected && pl.overlaps(vl, vt, vr, vb)) {
                 // Bob gently; a pearl already found in an earlier run is a ghost
                 // (still collectable, so a full-clear run can carry it again).
@@ -1010,16 +1009,16 @@ public final class GamePanel extends JPanel {
         Player p = world.player;
         drawShocks(c);
         drawGhosts(c, p);
-        if (!world.dead) {
+        if (!world.isDead()) {
             drawPlayer(c, p);
-            if (!world.finished && world.formSwitchUnsafe()) {
+            if (!world.isFinished() && world.formSwitchUnsafe()) {
                 drawSwitchWarning(c, p);
             }
         } else {
             drawDeathBurst(c);
         }
         drawSplash(c);
-        if (!world.dead && world.carryingPearl() && carryInit) {
+        if (!world.isDead() && world.carryingPearl() && carryInit) {
             drawPearl(c, carryX / PX, carryY / PX + Math.sin(frame * 0.12) * 0.6, 255, false);
         }
         drawSparkles(c);
@@ -1037,13 +1036,13 @@ public final class GamePanel extends JPanel {
         }
 
         // HUD and overlays (screen space, but still drawn on the pixel grid).
-        if (world.finished) {
+        if (world.isFinished()) {
             drawVictoryOverlay(g2, viewW, viewH);
-        } else if (world.dead && world.killedByEnemy) {
+        } else if (world.isDead() && world.killedByEnemy()) {
             drawDiedOverlay(g2, viewW, viewH);
-        } else if (world.dead) {
+        } else if (world.isDead()) {
             // Sink into the void toward the moment of respawn.
-            int a = (int) Math.min(210, (world.deathElapsed / World.DEATH_DURATION) * 230);
+            int a = (int) Math.min(210, (world.deathElapsed() / World.DEATH_DURATION) * 230);
             g2.setColor(withAlpha(VOID, a));
             g2.fillRect(0, 0, viewW, viewH);
             pixelText(g2, "Lost to the depths…", viewW / 2, viewH / 2, 12, 3,
@@ -1091,7 +1090,7 @@ public final class GamePanel extends JPanel {
         int ty = viewH / 4;
         pixelText(g2, "PAUSED", viewW / 2, ty, 18, scale, MARBLE_HI, VOID_EDGE, true);
         pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
-                + "    Time " + Settings.formatTime(world.levelTime)
+                + "    Time " + Settings.formatTime(world.levelTime())
                 + "    Best " + Settings.formatTime(settings.bestTime(levelIndex)), viewW / 2, ty + 36,
                 10, 2, MARBLE_SHADE, null, true);
 
@@ -1110,7 +1109,7 @@ public final class GamePanel extends JPanel {
 
     /** The running level timer and this level's best, right-aligned under the controls line. */
     private void drawTimer(Graphics2D g2, int viewW) {
-        String time = Settings.formatTime(world.levelTime);
+        String time = Settings.formatTime(world.levelTime());
         String best = "BEST " + Settings.formatTime(settings.bestTime(levelIndex));
         int bestW = pixelTextWidth(best, 9, 2);
         // Fixed-width slot for the time so the digits don't jiggle the layout.
@@ -1387,13 +1386,13 @@ public final class GamePanel extends JPanel {
         double vr = ox + viewW + CULL_MARGIN, vb = oy + viewH + CULL_MARGIN;
 
         List<Rect> rects = new ArrayList<>();
-        rects.addAll(world.blocks);
-        rects.addAll(world.waters);
-        rects.addAll(world.waterfalls);
-        rects.addAll(world.hazards);
-        rects.addAll(world.finishes);
-        rects.addAll(world.platforms);
-        rects.addAll(world.pearls);
+        rects.addAll(world.blocks());
+        rects.addAll(world.waters());
+        rects.addAll(world.waterfalls());
+        rects.addAll(world.hazards());
+        rects.addAll(world.finishes());
+        rects.addAll(world.platforms());
+        rects.addAll(world.pearls());
         for (Rect r : rects) {
             if (r.right() < vl || r.left() > vr || r.bottom() < vt || r.top() > vb) continue;
             int x = (int) Math.round(r.x), y = (int) Math.round(r.y);
@@ -1404,13 +1403,13 @@ public final class GamePanel extends JPanel {
                 d.drawRect(x, y, w - 1, h - 1);
             }
         }
-        for (Urchin u : world.urchins) {
+        for (Urchin u : world.urchins()) {
             double r = u.hitRadius();
             if (u.x + r < vl || u.x - r > vr || u.y + r < vt || u.y - r > vb) continue;
             int s = (int) Math.round(2 * r);
             d.drawOval((int) Math.round(u.x - r), (int) Math.round(u.y - r), s, s);
         }
-        if (!world.dead) {
+        if (!world.isDead()) {
             Player p = world.player;
             d.drawRect((int) Math.round(p.left()), (int) Math.round(p.top()),
                     (int) Math.round(p.halfW() * 2) - 1, (int) Math.round(p.halfH() * 2) - 1);
@@ -1628,7 +1627,7 @@ public final class GamePanel extends JPanel {
             g.setColor(new Color(255, 255, 255, Math.max(10, a)));
             g.fillRect(gxp, gy, 3 + h % 3, 1);
         }
-        if (w.hasCurrent()) drawCurrent(g, w, x0, y0, ww, hh);
+        if (w.hasCurrent()) drawCurrent(g, w, x0, y0, ww, hh, 255, 255, 255);
 
         // Surface: bright line with little travelling wave crests.
         g.setColor(new Color(226, 244, 252, 200));
@@ -1645,7 +1644,7 @@ public final class GamePanel extends JPanel {
      * that scroll with it, faster for a stronger current, each with a bright
      * head on its downstream end so the direction reads at a glance.
      */
-    private void drawCurrent(Graphics2D g, Water w, int x0, int y0, int ww, int hh) {
+    private void drawCurrent(Graphics2D g, Water w, int x0, int y0, int ww, int hh, int r, int gr, int b) {
         double speed = Math.hypot(w.flowX, w.flowY);
         double ux = w.flowX / speed, uy = w.flowY / speed;
         boolean horizontal = Math.abs(ux) >= Math.abs(uy);
@@ -1668,7 +1667,7 @@ public final class GamePanel extends JPanel {
                 int px = horizontal ? x0 + d : x0 + lane;
                 int py = horizontal ? y0 + lane : y0 + d;
                 int alpha = k == 0 ? 230 : a * (len - k) / len;
-                g.setColor(new Color(255, 255, 255, alpha));
+                g.setColor(new Color(r, gr, b, alpha));
                 g.fillRect(px, py, 1, 1);
             }
         }
@@ -2083,6 +2082,8 @@ public final class GamePanel extends JPanel {
                 g.fillRect(bx, by, 2, 2);
             }
         }
+        if (w.hasCurrent()) drawCurrent(g, w, x0, y0, ww, hh, 255, 226, 120); // yellow-hot flow lines
+
         // Surface: a bright yellow-hot crest that wavers.
         g.setColor(new Color(255, 200, 90));
         g.fillRect(x0, y0 + 1, ww, 1);
@@ -2116,8 +2117,8 @@ public final class GamePanel extends JPanel {
 
     /** Death effect: a dotted expanding ring and pale shards bursting outward. */
     private void drawDeathBurst(Graphics2D g) {
-        double e = world.deathElapsed;
-        double cx = world.deathX / PX, cy = world.deathY / PX;
+        double e = world.deathElapsed();
+        double cx = world.deathX() / PX, cy = world.deathY() / PX;
 
         double rad = e * 260 / PX;
         int ringA = (int) Math.max(0, 230 - e * 240);
@@ -2187,7 +2188,7 @@ public final class GamePanel extends JPanel {
         int poleX = gx(f.left()) + 5;
         int baseY = gx(f.bottom() - Level.FINISH_SINK);
         int topY = gx(f.top()) + 3;
-        boolean won = world.finished;
+        boolean won = world.isFinished();
 
         // Pedestal.
         g.setColor(OUTLINE);
@@ -2247,7 +2248,7 @@ public final class GamePanel extends JPanel {
 
     /** "LEVEL COMPLETE!" — a soft white wash with ink-and-gold lettering. */
     private void drawVictoryOverlay(Graphics2D g2, int viewW, int viewH) {
-        double appear = Math.min(1.0, world.finishElapsed / 0.4);
+        double appear = Math.min(1.0, world.finishElapsed() / 0.4);
         g2.setColor(new Color(250, 249, 253, (int) (appear * 175)));
         g2.fillRect(0, 0, viewW, viewH);
 
@@ -2276,7 +2277,7 @@ public final class GamePanel extends JPanel {
             btnY = ty + 120;
         }
 
-        double btnAppear = Math.max(0, Math.min(1.0, (world.finishElapsed - 0.3) / 0.3));
+        double btnAppear = Math.max(0, Math.min(1.0, (world.finishElapsed() - 0.3) / 0.3));
         if (btnAppear <= 0) {
             return;
         }
@@ -2286,7 +2287,7 @@ public final class GamePanel extends JPanel {
 
     /** "YOU DIED" — the void closes in; pale lettering and a Retry button. */
     private void drawDiedOverlay(Graphics2D g2, int viewW, int viewH) {
-        double e = world.deathElapsed;
+        double e = world.deathElapsed();
         double appear = Math.min(1.0, e / 0.5);
         g2.setColor(withAlpha(VOID, (int) (appear * 210)));
         g2.fillRect(0, 0, viewW, viewH);

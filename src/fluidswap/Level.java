@@ -28,6 +28,11 @@ package fluidswap;
  * then water, then lava. Each must be entered in the right form, so switch
  * before you step off each ledge.
  *
+ * <p><b>Level 5 — "The Crucible"</b>: the finale mixes it all. Slam through a
+ * cracked lid into a lava backflow as the fireball, dash upstream to a lava
+ * geyser, cross a waterfall curtain as the water ball (it douses a fireball),
+ * then switch back to swim the last lava pool up to the flag.
+ *
  * <p>Every level also hides one {@link Pearl} off the main route, reached only
  * by an expert move (see each builder). The pearl routes are played end to
  * end in {@code CollisionTest}.
@@ -49,10 +54,11 @@ public final class Level {
     public static final double FINISH_SINK = 10;
 
     /** Number of levels in the game. */
-    public static final int COUNT = 4;
+    public static final int COUNT = 5;
 
     private static final String[] NAMES = {
-        "The Floating Pools", "The Undertow", "The Sunken Stair", "The Tempered Vault"
+        "The Floating Pools", "The Undertow", "The Sunken Stair", "The Tempered Vault",
+        "The Crucible"
     };
 
     /** Display name of level {@code n} (0-based). */
@@ -67,6 +73,7 @@ public final class Level {
             case 1 -> buildUndertow();
             case 2 -> buildSunkenStair();
             case 3 -> buildTemperedVault();
+            case 4 -> buildCrucible();
             default -> throw new IllegalArgumentException("no level " + n);
         };
     }
@@ -364,6 +371,108 @@ public final class Level {
     // Height of the basin's right wall: below a water burst's peak (feet at
     // ~831) and above a jump's (feet at ~856).
     public static final double L4_BASIN_RIM = 846;
+
+    public static final int L5_WIDTH = 3600;
+    public static final int L5_HEIGHT = 1800;
+
+    // The Crucible's lava currents (px/s): a backflow too strong to swim
+    // against, and an upwelling geyser (the same strengths as level 2's).
+    public static final double LAVA_BACKFLOW_FLOW = BACKFLOW_FLOW;
+    public static final double LAVA_GEYSER_FLOW = GEYSER_FLOW;
+
+    /**
+     * Level 5, left to right. It asks for everything the first four taught,
+     * in combinations.
+     * <ol>
+     *   <li><b>Cracked lid over lava.</b> A wall to the sky blocks the spawn
+     *       ledge; the only way on is down through the CRACKED lid past its
+     *       end, into lava. Switch to the fireball (E), jump and slam (T).</li>
+     *   <li><b>Lava backflow.</b> The lava runs back toward the lid faster than
+     *       you can swim. Dash upstream, over the first baffle and under the
+     *       second.</li>
+     *   <li><b>Lava geyser.</b> At the tunnel's end the lava wells upward: hold
+     *       up and it flings you onto the ledge above.</li>
+     *   <li><b>Waterfall curtain.</b> A waterfall pours from a ceiling pool
+     *       across the gap ahead, into a pool below. It douses the fireball, so
+     *       switch to the water ball (E) on the ledge, jump into the curtain
+     *       and swim across it to the next ledge.</li>
+     *   <li><b>Last lava pool.</b> Too wide to jump: switch back to the
+     *       fireball, swim it and burst out onto the raised flag platform.</li>
+     * </ol>
+     */
+    private static World buildCrucible() {
+        double W = L5_WIDTH, H = L5_HEIGHT;
+        Block spawnLedge = new Block(160, 1000, 440, 48, Block.Type.GRASS);     // x[160..600]
+        World world = new World(standingOn(spawnLedge, 280));
+        world.setSize(W, H);
+        world.addBlock(spawnLedge);
+
+        world.addBlock(new Block(-40, 0, 40, H, Block.Type.SOLID));
+        world.addBlock(new Block(W, 0, 40, H, Block.Type.SOLID));
+        world.addHazard(new Hazard(0, 1600, W, H - 1600));
+        world.addBlock(new Block(0, 1400, W, 60, Block.Type.SOLID));            // floor under everything
+        world.addBlock(new Block(0, 1048, 600, 352, Block.Type.SOLID));        // under the spawn ledge
+
+        // 1. The lid x[600..760], flush with the ledge, and the wall past it.
+        world.addBlock(new Block(600, 1000, 160, 40, Block.Type.CRACKED));
+        world.addBlock(new Block(760, 0, 80, 1000, Block.Type.SOLID));         // wall to the sky
+        world.addBlock(new Block(760, 1000, 1040, 40, Block.Type.SOLID));      // tunnel roof x[760..1800]
+
+        // 2. Lava backflow x[600..1800] y[1040..1200], running left.
+        world.addWater(new Water(600, 1040, 1200, 160, LAVA_BACKFLOW_FLOW, 0, Water.Kind.LAVA));
+        world.addBlock(new Block(600, 1200, 1400, 200, Block.Type.SOLID));    // tunnel floor x[600..2000]
+        world.addBlock(new Block(1100, 1110, 60, 90, Block.Type.SOLID));       // baffle: rises, pass over
+        world.addBlock(new Block(1450, 1040, 60, 90, Block.Type.SOLID));       // baffle: hangs, pass under
+
+        // 3. Lava geyser x[1800..1960] y[640..1200]. Ledge D sits 200 px above
+        // its surface: only the geyser's launch reaches it.
+        world.addWater(new Water(1800, 640, 160, 560, 0, LAVA_GEYSER_FLOW, Water.Kind.LAVA));
+        world.addBlock(new Block(1760, 0, 40, 1000, Block.Type.SOLID));        // left wall, full height
+        world.addBlock(new Block(1960, 480, 40, 720, Block.Type.SOLID));       // right wall
+        Block ledgeD = new Block(1960, 440, 400, 40, Block.Type.GRASS);        // x[1960..2360]
+        world.addBlock(ledgeD);
+        world.addBlock(new Block(2000, 480, 360, 920, Block.Type.SOLID));      // under ledge D
+
+        // 4. The waterfall curtain x[2360..2520], from a pool in the ceiling
+        // down into a pool below the ledges. Nothing gets over or under it.
+        Water ceilingPool = new Water(2360, 0, 160, 240);
+        Water lowerPool = new Water(2360, 560, 160, 240);
+        world.addWater(ceilingPool);
+        world.addWater(lowerPool);
+        world.addWaterfall(waterfallBetween(lowerPool, ceilingPool));
+        world.addBlock(new Block(2320, 0, 40, 240, Block.Type.SOLID));         // ceiling pool's walls
+        world.addBlock(new Block(2520, 0, 40, 240, Block.Type.SOLID));
+        world.addBlock(new Block(2360, 800, 160, 600, Block.Type.SOLID));      // under the lower pool
+        Block ledgeE = new Block(2520, 440, 380, 40, Block.Type.GRASS);        // x[2520..2900]
+        world.addBlock(ledgeE);
+        world.addBlock(new Block(2520, 480, 380, 920, Block.Type.SOLID));      // under ledge E
+
+        // 5. The last lava pool x[2900..3380] y[440..800], too wide to jump.
+        world.addWater(Water.lava(2900, 440, 480, 360));
+        world.addBlock(new Block(2900, 800, 140, 40, Block.Type.SOLID));      // pool floor x[2900..3040]
+        world.addBlock(new Block(3040, 800, 100, 40, Block.Type.CRACKED));     // pool floor x[3040..3140]
+        world.addBlock(new Block(3140, 800, 240, 40, Block.Type.SOLID));       // pool floor x[3140..3380]
+
+        // Hidden pearl: in a water pocket under the pool's cracked floor
+        // tile. Slam through it as the fireball, switch to the water ball
+        // while falling through the air gap, grab the pearl, then burst back up
+        // and switch to the fireball before re-entering the lava.
+        world.addWater(new Water(3000, 940, 180, 100));                        // pocket x[3000..3180] y[940..1040]
+        world.addBlock(new Block(2900, 840, 100, 560, Block.Type.SOLID));      // pocket's left side
+        world.addBlock(new Block(3180, 840, 200, 560, Block.Type.SOLID));      // pocket's right side
+        world.addBlock(new Block(3000, 1040, 180, 360, Block.Type.SOLID));     // pocket's floor
+        world.addPearl(new Pearl(L5_PEARL_X, L5_PEARL_Y));
+
+        // The finish: 100 px above the lava, reached by a surface burst.
+        Block finishPlatform = new Block(3380, 340, 220, 40, Block.Type.GRASS); // x[3380..3600]
+        world.addBlock(finishPlatform);
+        world.addBlock(new Block(3380, 380, 220, 1020, Block.Type.SOLID));     // pool's right wall
+        world.addFinish(finishOn(finishPlatform, 50, 140, 110));
+
+        return world;
+    }
+
+    public static final double L5_PEARL_X = 3090, L5_PEARL_Y = 1010;
 
     /** A player standing on top of a block, centred at {@code x}. */
     private static Player standingOn(Block b, double x) {

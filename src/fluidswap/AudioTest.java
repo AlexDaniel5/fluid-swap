@@ -49,6 +49,7 @@ public final class AudioTest {
         testPearlRouteSounds();
         testLevel4RouteSounds();
         testLevel2RouteSounds();
+        testLevel5RouteSounds();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -297,13 +298,13 @@ public final class AudioTest {
         Rig r = new Rig(flat(200));
         r.step(1.5); // fall from the spawn and settle
         check("falling onto the ground plays one landing", r.n(Sfx.LAND) == 1);
-        r.w.jumpRequested = true;
+        r.w.input().pressJump();
         r.step(1.5);
         check("a jump plays one jump sound", r.n(Sfx.JUMP_WATER) == 1);
         check("coming back down plays one more landing", r.n(Sfx.LAND) == 2);
-        r.w.formRequested = true;
+        r.w.input().pressForm();
         r.step(0.2);
-        r.w.jumpRequested = true;
+        r.w.input().pressJump();
         r.step(1.5);
         check("switching to fire plays the ignition once", r.n(Sfx.FORM_FIRE) == 1);
         check("the fireball's jump has its own sound", r.n(Sfx.JUMP_FIRE) == 1 && r.n(Sfx.JUMP_WATER) == 1);
@@ -313,9 +314,9 @@ public final class AudioTest {
         Rig r = new Rig(flat(200));
         r.step(1.5);
         int before = r.total();
-        r.w.moveDir = 1;
+        r.w.input().move(1);
         r.step(3); // walking along flat ground
-        r.w.moveDir = 0;
+        r.w.input().move(0);
         r.step(3);
         check("walking and standing make no repeated sounds", r.total() == before);
     }
@@ -332,9 +333,9 @@ public final class AudioTest {
     private static void testUrchinDeathTollsOnce() {
         Rig r = new Rig(urchinWorld());
         r.step(1);
-        r.w.moveDir = 1;
-        for (int i = 0; i < 600 && !r.w.dead; i++) r.step(1 / 60.0);
-        r.w.moveDir = 0;
+        r.w.input().move(1);
+        for (int i = 0; i < 600 && !r.w.isDead(); i++) r.step(1 / 60.0);
+        r.w.input().move(0);
         check("urchin death plays its sting", r.n(Sfx.DEATH_URCHIN) == 1);
         check("no toll before the title appears", r.n(Sfx.DIED_TOLL) == 0);
         r.step(4); // sit on the YOU DIED screen
@@ -345,9 +346,9 @@ public final class AudioTest {
     private static void testRetryStopsTollAndRespawns() {
         Rig r = new Rig(urchinWorld());
         r.step(1);
-        r.w.moveDir = 1;
-        for (int i = 0; i < 600 && !r.w.dead; i++) r.step(1 / 60.0);
-        r.w.moveDir = 0;
+        r.w.input().move(1);
+        for (int i = 0; i < 600 && !r.w.isDead(); i++) r.step(1 / 60.0);
+        r.w.input().move(0);
         r.step(1.0);
         render(r.a, 1.0); // toll ringing
         // What GamePanel does on Retry.
@@ -369,7 +370,7 @@ public final class AudioTest {
         w.addHazard(new Hazard(0, 1000, 2000, 200));
         Rig r = new Rig(w);
         r.step(1);
-        r.w.moveDir = 1; // walk off the ledge into the pit
+        r.w.input().move(1); // walk off the ledge into the pit
         r.step(3);
         check("falling into the pit plays the void fall once", r.n(Sfx.DEATH_PIT) == 1);
         check("auto-respawn plays the shimmer once", r.n(Sfx.RESPAWN) == 1);
@@ -400,7 +401,7 @@ public final class AudioTest {
         w.addWater(new Water(0, 100, 600, 300));
         Rig r = new Rig(w);
         r.step(0.5);
-        r.w.formRequested = true; // fireball inside water
+        r.w.input().pressForm(); // fireball inside water
         r.step(0.2);
         check("fire in water: form sound then steam death",
                 r.n(Sfx.FORM_FIRE) == 1 && r.n(Sfx.DEATH_DOUSE) == 1);
@@ -422,10 +423,10 @@ public final class AudioTest {
         r.step(0.5);
         check("catching a waterfall plays a spray and starts its rush",
                 r.n(Sfx.WATERFALL_GRAB) == 1 && r.a.looping(Sfx.WATERFALL_LOOP));
-        r.w.climbDown = true; // climb down out of the bottom into the pit
-        for (int i = 0; i < 60 * 10 && !r.w.dead; i++) r.step(1 / 60.0);
+        r.w.input().holdDown(true); // climb down out of the bottom into the pit
+        for (int i = 0; i < 60 * 10 && !r.w.isDead(); i++) r.step(1 / 60.0);
         check("the rush stops the moment the player dies",
-                r.w.dead && r.n(Sfx.DEATH_PIT) == 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
+                r.w.isDead() && r.n(Sfx.DEATH_PIT) == 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
         r.ga.leftGameplay();
         check("leaving gameplay stops the rush", !r.a.looping(Sfx.WATERFALL_LOOP));
     }
@@ -453,7 +454,7 @@ public final class AudioTest {
     private static void testLevel3RouteSounds() {
         Rig r = route(() -> CollisionTest.playLevel3(true, true), false);
         System.out.println("        level 3 route sounds: " + r.plays);
-        check("level 3 route: finished with one completion chime", r.w.finished && r.n(Sfx.LEVEL_COMPLETE) == 1);
+        check("level 3 route: finished with one completion chime", r.w.isFinished() && r.n(Sfx.LEVEL_COMPLETE) == 1);
         check("level 3 route: both dashes heard", r.n(Sfx.DASH) == 2);
         check("level 3 route: slam and one slab break", r.n(Sfx.SLAM_START) == 1 && r.n(Sfx.BLOCK_BREAK) == 1);
         check("level 3 route: jumps and landings heard", r.n(Sfx.JUMP_WATER) >= 3 && r.n(Sfx.LAND) >= 3);
@@ -466,22 +467,43 @@ public final class AudioTest {
     private static void testPearlRouteSounds() {
         Rig r = route(() -> CollisionTest.playLevel3(true, true, true, true), false);
         check("level 3 pearl route: one pearl chime, two slabs broken",
-                r.n(Sfx.PEARL_GET) == 1 && r.n(Sfx.BLOCK_BREAK) == 2 && r.w.finished);
+                r.n(Sfx.PEARL_GET) == 1 && r.n(Sfx.BLOCK_BREAK) == 2 && r.w.isFinished());
         Rig plain = route(() -> CollisionTest.playLevel3(true, true), false);
         check("level 3 main route: no pearl chime", plain.n(Sfx.PEARL_GET) == 0);
     }
 
     private static void testLevel4RouteSounds() {
-        Rig r = route(() -> CollisionTest.playLevel4(true), true);
+        Rig r = route(() -> CollisionTest.playLevel4(true), false);
         System.out.println("        level 4 route sounds: " + r.plays);
         check("level 4 route: three form switches heard (2 fire, 1 water)",
                 r.n(Sfx.FORM_FIRE) == 2 && r.n(Sfx.FORM_WATER) == 1);
         check("level 4 route: lava plunges and a water plunge",
                 r.n(Sfx.LAVA_IN) >= 2 && r.n(Sfx.SPLASH_IN) >= 1);
-        check("level 4 route: last level ends with the final fanfare", r.n(Sfx.ALL_COMPLETE) == 1);
+        check("level 4 route: one completion chime, no final fanfare",
+                r.n(Sfx.LEVEL_COMPLETE) == 1 && r.n(Sfx.ALL_COMPLETE) == 0);
 
-        Rig bad = route(() -> CollisionTest.playLevel4(false), true);
+        Rig bad = route(() -> CollisionTest.playLevel4(false), false);
         check("level 4 without switching: the water ball boils in lava", bad.n(Sfx.DEATH_BOIL) == 1);
+    }
+
+    private static void testLevel5RouteSounds() {
+        Rig r = route(() -> CollisionTest.playLevel5(3, true, false), true);
+        System.out.println("        level 5 route sounds: " + r.plays);
+        check("level 5 route: slam through the lid into lava",
+                r.n(Sfx.SLAM_START) == 1 && r.n(Sfx.BLOCK_BREAK) == 1 && r.n(Sfx.LAVA_IN) >= 1);
+        check("level 5 route: dashes up the lava backflow", r.n(Sfx.DASH) >= 3);
+        check("level 5 route: three form switches heard (2 fire, 1 water)",
+                r.n(Sfx.FORM_FIRE) == 2 && r.n(Sfx.FORM_WATER) == 1);
+        check("level 5 route: the curtain caught as the water ball, rush stopped",
+                r.n(Sfx.WATERFALL_GRAB) >= 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
+        check("level 5 route: the last level ends with the final fanfare",
+                r.w.isFinished() && r.n(Sfx.ALL_COMPLETE) == 1 && r.n(Sfx.LEVEL_COMPLETE) == 0);
+
+        Rig fire = route(() -> CollisionTest.playLevel5(1, true, false), true);
+        check("level 5 curtain as the fireball: doused", fire.n(Sfx.DEATH_DOUSE) == 1);
+        Rig pearl = route(() -> CollisionTest.playLevel5(5, true, true), true);
+        check("level 5 pearl route: one pearl chime, two slabs broken",
+                pearl.n(Sfx.PEARL_GET) == 1 && pearl.n(Sfx.BLOCK_BREAK) == 2 && pearl.w.isFinished());
     }
 
     private static void testLevel2RouteSounds() {

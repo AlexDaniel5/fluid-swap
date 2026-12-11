@@ -27,7 +27,7 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-There are four levels. Finishing one shows a **Next Level** button; after the
+There are five levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
@@ -88,10 +88,34 @@ are too wide to jump or dash across, so you have to drop into them:
 3. **Lava pit.** Press **E** to become the fireball again and swim across.
 4. **Finish.** Jump up to the flag on the dry platform.
 
-`CollisionTest` plays levels 2, 3 and 4 with scripted routes. For level 2 it
+**Level 5, "The Crucible"** (3600×1800), is the finale. Each stage combines
+two or more of the earlier mechanics:
+
+1. **Cracked lid over lava.** A wall to the sky blocks the spawn ledge. The
+   only way on is down through the `CRACKED` lid past its end, and below it
+   is lava. Press **E** for the fireball, jump and slam.
+2. **Lava backflow.** The lava runs back toward the lid
+   (`LAVA_BACKFLOW_FLOW = -520`), faster than you can swim. Dash upstream,
+   over the first baffle and under the second.
+3. **Lava geyser.** At the tunnel's end the lava wells upward
+   (`LAVA_GEYSER_FLOW = -600`). Hold up and it flings you onto the ledge 200 px
+   above.
+4. **Waterfall curtain.** A waterfall pours from a pool in the ceiling,
+   across the gap ahead, into a pool below. Nothing passes over or under it,
+   and it douses the fireball. Press **E** for the water ball on the ledge,
+   jump into the curtain and move across it to the next ledge.
+5. **Last lava pool.** It's 480 px wide, too wide to jump. Press **E** for the
+   fireball, swim it and burst out onto the flag platform 100 px up.
+
+Lava currents draw as yellow-hot flow lines.
+
+`CollisionTest` plays levels 2, 3, 4 and 5 with scripted routes. For level 2 it
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
 breaks it fails the tests, and withholding either dash drops you into the pit.
 For level 4, a route that never presses **E** dies in the first lava pit.
+For level 5, the route stops pressing **E** after 0, 1 or 2 switches. It then
+boils under the lid, is doused by the curtain, or boils in the last pool. Without
+dashing it never gets up the backflow.
 
 ## Requirements
 
@@ -187,9 +211,9 @@ All playback goes through `AudioManager`. It preloads every sound and mixes
 them in software on one output line on a background thread, so the game
 loop never waits on audio. Per sound (`Sfx`) it applies a mix level, random
 pitch variation, a retrigger cooldown and a cap on simultaneous copies, plus a
-global cap of 16 voices. `GameAudio` watches the `World`'s event counters each
-tick, the same way the particle effects do, and plays each event once.
-`World` itself has no audio code.
+global cap of 16 voices. After each step, `GameAudio` plays a sound for each of the
+`World`'s events (see [World events](#world-events)), just as the view spawns
+its particle effects from them. `World` itself has no audio code.
 
 **Settings.** The level-select menu has an audio row: master and effects
 volume (ten steps each, with -/+ buttons or click a segment) and a sound on/off
@@ -241,6 +265,7 @@ Restarting also drops it.
 | 2 | A still-water alcove cut into the backflow tunnel's roof, closed above | **Dash** upstream past the hole, then hold up and right and let the current carry you back under it until you rise in. |
 | 3 | A sealed pocket under a `CRACKED` tile in the cistern floor, between the two urchins | Line up between the urchins, dive, and **slam** underwater to break the tile. Swim back up out of the pocket. |
 | 4 | A small lava basin hanging over ledge B | Its rim is just above a jump's reach. Dive in pit B, **burst** out as the water ball beside it, drift left over the rim, and **switch to the fireball in mid-air** before you drop into the lava. Burst out over its tall left wall back onto the ledge. |
+| 5 | A water pocket under a `CRACKED` tile in the last lava pool's floor | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
 
 Each was placed with the physics in mind, and `CollisionTest` plays every
 pearl route from spawn to flag. It also checks that the key move is needed:
@@ -248,6 +273,8 @@ pearl route from spawn to flag. It also checks that the key move is needed:
 - Level 3 without the slam can't break the tile.
 - Level 4 without the mid-air switch boils in the basin, and no fireball jump
   from ledge B reaches it.
+- Level 5 without the first mid-air switch is doused in the pocket, and
+  without the second it boils in the pool above.
 - No level's main route picks the pearl up by accident.
 
 The view and the saved data:
@@ -256,7 +283,7 @@ The view and the saved data:
 - The HUD shows `PEARL: ?`, `PEARL: CARRYING` or `PEARL: FOUND`. The victory
   screen says **HIDDEN PEARL FOUND!** the first time.
 - Each level button on the menu shows a gold pearl once found (a dotted ring
-  before), next to a `PEARLS n/4` total.
+  before), next to a `PEARLS n/5` total.
 - A pearl already found shows as a faint ghost in later runs, and you can
   still carry it again.
 - Found pearls are saved in the same `Preferences` store as best times, by
@@ -368,6 +395,28 @@ normal exit burst, which is how a geyser launches you. The view draws flowing
 pools with streaks that scroll along the current, each with a bright head
 pointing downstream.
 
+## World events
+
+`World` keeps its state to itself. Controllers drive it through
+`world.input()`: `move(dir)`, `holdUp(b)` and `holdDown(b)` for held
+directions, plus `pressJump()`, `pressDash()`, `pressSlam()` and `pressForm()`.
+Each press is used up by the next step (a jump press is buffered briefly).
+The level's contents (`blocks()`, `waters()`, ...) come back as read-only lists. Death,
+finish and timer state are getters (`isDead()`, `deathCause()`,
+`isFinished()`, `levelTime()`, ...).
+
+`world.events()` lists what happened during the most recent `step()` as small
+records from the sealed `WorldEvent` interface: `Jumped`, `Landed`,
+`Dashed`, `SlamStarted`, `SlamBounced`, `BlocksBroken`, `WaterExited`,
+`LiquidEntered`, `FormSwitched`, `PearlCollected`, `Died`, `Respawned` and
+`Finished`. Each record carries what a listener needs, such as where the splash is,
+what killed the player or the run's time. So `GamePanel`'s effects and
+`GameAudio` react to them without reading `World`'s internals. The list is
+cleared as each step begins. `restart()` reports nothing (the caller asked
+for it); an automatic respawn after a fall reports `Respawned`. The tests
+route every step through a helper that logs these events, and count them
+instead of reading counters.
+
 ## Layout
 
 | File | Role |
@@ -382,6 +431,7 @@ pointing downstream.
 | `Pearl.java` | a level's hidden collectible (dropped on death, counts at the flag) |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
+| `WorldEvent.java` | what happened during a step (jumped, died, finished, ...), for the view and audio to react to |
 | `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
 | `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
 | `Settings.java` | saves and restores the audio settings, best times and found pearls between runs |

@@ -22,29 +22,29 @@ public final class LevelValidator {
         double r = w.player.radius;
         double sl = w.spawnX() - r, st = w.spawnY() - r, sr = w.spawnX() + r, sb = w.spawnY() + r;
 
-        for (Block b : w.blocks) {
+        for (Block b : w.blocks()) {
             if (b.overlaps(sl, st, sr, sb)) problems.add("spawn is inside a block at " + at(b));
         }
-        for (Hazard h : w.hazards) {
+        for (Hazard h : w.hazards()) {
             if (h.overlaps(sl, st, sr, sb)) problems.add("spawn is inside a hazard at " + at(h));
         }
 
-        if (w.finishes.isEmpty()) problems.add("level has no finish");
-        for (Finish f : w.finishes) {
+        if (w.finishes().isEmpty()) problems.add("level has no finish");
+        for (Finish f : w.finishes()) {
             if (!hasStandableBlockUnder(w, f)) {
                 problems.add("finish at " + at(f) + " has no block top to stand on inside it");
             }
         }
 
-        for (int i = 0; i < w.blocks.size(); i++) {
-            for (int j = i + 1; j < w.blocks.size(); j++) {
-                if (w.blocks.get(i).overlaps(w.blocks.get(j))) {
-                    problems.add("blocks overlap: " + at(w.blocks.get(i)) + " and " + at(w.blocks.get(j)));
+        for (int i = 0; i < w.blocks().size(); i++) {
+            for (int j = i + 1; j < w.blocks().size(); j++) {
+                if (w.blocks().get(i).overlaps(w.blocks().get(j))) {
+                    problems.add("blocks overlap: " + at(w.blocks().get(i)) + " and " + at(w.blocks().get(j)));
                 }
             }
         }
 
-        for (Waterfall f : w.waterfalls) {
+        for (Waterfall f : w.waterfalls()) {
             if (!edgeInWater(w, f, f.top())) {
                 problems.add("waterfall at " + at(f) + " does not start inside a pool");
             }
@@ -53,11 +53,11 @@ public final class LevelValidator {
             }
         }
         // Pearls must be in open space: not buried in terrain or a hazard.
-        for (Pearl pearl : w.pearls) {
-            for (Block b : w.blocks) {
+        for (Pearl pearl : w.pearls()) {
+            for (Block b : w.blocks()) {
                 if (pearl.overlaps(b)) problems.add("pearl at " + at(pearl) + " is inside a block at " + at(b));
             }
-            for (Hazard h : w.hazards) {
+            for (Hazard h : w.hazards()) {
                 if (pearl.overlaps(h)) problems.add("pearl at " + at(pearl) + " is inside a hazard at " + at(h));
             }
         }
@@ -66,7 +66,7 @@ public final class LevelValidator {
 
     /** Finish completes only when grounded, so a block top must lie within it. */
     private static boolean hasStandableBlockUnder(World w, Finish f) {
-        for (Block b : w.blocks) {
+        for (Block b : w.blocks()) {
             boolean xOverlap = b.right() > f.left() && b.left() < f.right();
             if (xOverlap && b.top() > f.top() && b.top() <= f.bottom()) return true;
         }
@@ -75,7 +75,7 @@ public final class LevelValidator {
 
     /** True if horizontal line y (across the waterfall's width) lies within some pool. */
     private static boolean edgeInWater(World w, Waterfall f, double y) {
-        for (Water water : w.waters) {
+        for (Water water : w.waters()) {
             boolean xOverlap = water.right() > f.left() && water.left() < f.right();
             if (xOverlap && y >= water.top() && y <= water.bottom()) return true;
         }

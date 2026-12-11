@@ -1,10 +1,11 @@
 package fluidswap;
 
 /**
- * Turns gameplay into sound. Once per tick it compares the {@link World}'s
- * event counters and state flags with what it saw last tick, the same way the
- * view spawns its particle effects, and plays each new event exactly once
- * through the {@link AudioManager}. {@code World} itself stays free of audio.
+ * Turns gameplay into sound. After each {@link World#step} it plays a sound
+ * for each of that step's {@link WorldEvent}s, through the
+ * {@link AudioManager}. Continuous sounds (the waterfall's rush, the "YOU
+ * DIED" toll) follow the world's state instead. {@code World} itself stays
+ * free of audio.
  */
 final class GameAudio {
 
@@ -20,10 +21,7 @@ final class GameAudio {
 
     private final AudioManager audio;
 
-    private int seenJumps, seenLandings, seenDashes, seenSlams, seenSlamBounces;
-    private int seenBlocksBroken, seenWaterExits, seenLiquidEntries, seenFormSwitches, seenRespawns;
-    private int seenPearls;
-    private boolean wasDead, wasFinished, wasClinging, tolled;
+    private boolean wasClinging, tolled;
     private long ticks, lastSplashTick = Long.MIN_VALUE / 2;
 
     GameAudio(AudioManager audio) {
@@ -31,23 +29,10 @@ final class GameAudio {
     }
 
     /**
-     * Forget past events and silence the waterfall: call whenever a new world
-     * starts or the current one restarts, so stale counters never replay.
+     * Silence anything continuous and forget the cling: call whenever a new
+     * world starts or the current one restarts.
      */
     void reset(World w) {
-        seenJumps = w.jumps;
-        seenLandings = w.landings;
-        seenDashes = w.dashes;
-        seenSlams = w.slams;
-        seenSlamBounces = w.slamBounces;
-        seenBlocksBroken = w.blocksBroken;
-        seenWaterExits = w.waterExits;
-        seenLiquidEntries = w.liquidEntries;
-        seenFormSwitches = w.formSwitches;
-        seenRespawns = w.respawns;
-        seenPearls = w.pearlsCollected;
-        wasDead = w.dead;
-        wasFinished = w.finished;
         wasClinging = false;
         tolled = false;
         audio.loop(Sfx.WATERFALL_LOOP, false);
@@ -85,67 +70,13 @@ final class GameAudio {
     /** Play whatever happened during the last {@link World#step}. */
     void update(World w, boolean lastLevel) {
         ticks++;
-        Player p = w.player;
-        boolean fire = p.form == Player.Form.FIRE;
-
-        if (w.formSwitches != seenFormSwitches) {
-            seenFormSwitches = w.formSwitches;
-            audio.play(fire ? Sfx.FORM_FIRE : Sfx.FORM_WATER);
-        }
-        if (w.jumps != seenJumps) {
-            seenJumps = w.jumps;
-            audio.play(fire ? Sfx.JUMP_FIRE : Sfx.JUMP_WATER);
-        }
-        if (w.landings != seenLandings) {
-            seenLandings = w.landings;
-            // A pool floor is soft (and the swim sounds already cover it).
-            if (!p.inWater && w.landingSpeed >= MIN_LANDING_SPEED) {
-                double k = clamp01((w.landingSpeed - MIN_LANDING_SPEED)
-                        / (World.MAX_FALL_SPEED - MIN_LANDING_SPEED));
-                audio.play(Sfx.LAND, 0.35 + 0.65 * k, 1.06 - 0.16 * k); // harder = louder, lower
-            }
-        }
-        if (w.dashes != seenDashes) {
-            seenDashes = w.dashes;
-            audio.play(Sfx.DASH);
-        }
-        if (w.slams != seenSlams) {
-            seenSlams = w.slams;
-            audio.play(Sfx.SLAM_START);
-        }
-        if (w.blocksBroken != seenBlocksBroken) {
-            seenBlocksBroken = w.blocksBroken; // several slabs in one smash: one crash
-            audio.play(Sfx.BLOCK_BREAK);
-        }
-        if (w.pearlsCollected != seenPearls) {
-            seenPearls = w.pearlsCollected;
-            audio.play(Sfx.PEARL_GET);
-        }
-        if (w.slamBounces != seenSlamBounces) {
-            seenSlamBounces = w.slamBounces;
-            audio.play(w.slamBounceInWater ? Sfx.SLAM_IMPACT_WATER : Sfx.SLAM_IMPACT);
-        }
-        if (w.waterExits != seenWaterExits) {
-            seenWaterExits = w.waterExits;
-            // Same "power" the splash particles use: speed out through the edge.
-            double out = Math.max(0, w.waterExitVX * w.waterExitNX + w.waterExitVY * w.waterExitNY);
-            double max = w.waterExitNY != 0 ? World.WATER_EXIT_JUMP_SPEED : World.WATER_SPEED;
-            double power = clamp01(out / max);
-            if (splashFree()) {
-                audio.play(Sfx.SPLASH_OUT, 0.4 + 0.6 * power, 1.06 - 0.12 * power);
-            }
-        }
-        if (w.liquidEntries != seenLiquidEntries) {
-            seenLiquidEntries = w.liquidEntries;
-            double k = clamp01(w.liquidEntrySpeed / World.MAX_FALL_SPEED);
-            if (splashFree()) {
-                audio.play(w.liquidEntryKind == Water.Kind.LAVA ? Sfx.LAVA_IN : Sfx.SPLASH_IN,
-                        0.4 + 0.6 * k, 1.05 - 0.1 * k);
-            }
+        for (WorldEvent e : w.events()) {
+            play(e, lastLevel);
         }
 
         // Waterfall: a spray as you catch hold, and its rush while you cling.
-        boolean clinging = p.onWaterfall && !w.dead && !w.finished;
+        Player p = w.player;
+        boolean clinging = p.onWaterfall && !w.isDead() && !w.isFinished();
         if (clinging && !wasClinging) {
             audio.play(Sfx.WATERFALL_GRAB);
         }
@@ -154,31 +85,63 @@ final class GameAudio {
             wasClinging = clinging;
         }
 
-        if (w.dead && !wasDead) {
+        // The "YOU DIED" toll, once the title has started to fade in.
+        if (w.killedByEnemy() && !tolled && w.deathElapsed() >= TOLL_DELAY) {
+            tolled = true;
+            audio.play(Sfx.DIED_TOLL);
+        }
+    }
+
+    /** The sound for one event. */
+    private void play(WorldEvent e, boolean lastLevel) {
+        if (e instanceof WorldEvent.FormSwitched f) {
+            audio.play(f.form() == Player.Form.FIRE ? Sfx.FORM_FIRE : Sfx.FORM_WATER);
+        } else if (e instanceof WorldEvent.Jumped j) {
+            audio.play(j.form() == Player.Form.FIRE ? Sfx.JUMP_FIRE : Sfx.JUMP_WATER);
+        } else if (e instanceof WorldEvent.Landed l) {
+            // A pool floor is soft (and the swim sounds already cover it).
+            if (!l.inLiquid() && l.speed() >= MIN_LANDING_SPEED) {
+                double k = clamp01((l.speed() - MIN_LANDING_SPEED)
+                        / (World.MAX_FALL_SPEED - MIN_LANDING_SPEED));
+                audio.play(Sfx.LAND, 0.35 + 0.65 * k, 1.06 - 0.16 * k); // harder = louder, lower
+            }
+        } else if (e instanceof WorldEvent.Dashed) {
+            audio.play(Sfx.DASH);
+        } else if (e instanceof WorldEvent.SlamStarted) {
+            audio.play(Sfx.SLAM_START);
+        } else if (e instanceof WorldEvent.BlocksBroken) {
+            audio.play(Sfx.BLOCK_BREAK); // several slabs in one smash: one crash
+        } else if (e instanceof WorldEvent.PearlCollected) {
+            audio.play(Sfx.PEARL_GET);
+        } else if (e instanceof WorldEvent.SlamBounced b) {
+            audio.play(b.inWater() ? Sfx.SLAM_IMPACT_WATER : Sfx.SLAM_IMPACT);
+        } else if (e instanceof WorldEvent.WaterExited x) {
+            // Same "power" the splash particles use: speed out through the edge.
+            double out = Math.max(0, x.vx() * x.nx() + x.vy() * x.ny());
+            double max = x.ny() != 0 ? World.WATER_EXIT_JUMP_SPEED : World.WATER_SPEED;
+            double power = clamp01(out / max);
+            if (splashFree()) {
+                audio.play(Sfx.SPLASH_OUT, 0.4 + 0.6 * power, 1.06 - 0.12 * power);
+            }
+        } else if (e instanceof WorldEvent.LiquidEntered in) {
+            double k = clamp01(in.speed() / World.MAX_FALL_SPEED);
+            if (splashFree()) {
+                audio.play(in.kind() == Water.Kind.LAVA ? Sfx.LAVA_IN : Sfx.SPLASH_IN,
+                        0.4 + 0.6 * k, 1.05 - 0.1 * k);
+            }
+        } else if (e instanceof WorldEvent.Died d) {
             tolled = false;
-            switch (w.deathCause) {
+            switch (d.cause()) {
                 case URCHIN -> audio.play(Sfx.DEATH_URCHIN);
                 case DOUSED -> audio.play(Sfx.DEATH_DOUSE);
                 case BOILED -> audio.play(Sfx.DEATH_BOIL);
                 default -> audio.play(Sfx.DEATH_PIT);
             }
-        }
-        if (w.dead && w.killedByEnemy && !tolled && w.deathElapsed >= TOLL_DELAY) {
-            tolled = true;
-            audio.play(Sfx.DIED_TOLL);
-        }
-        wasDead = w.dead;
-
-        // Back at the spawn after a fall (Retry is announced by retried()).
-        if (w.respawns != seenRespawns) {
-            seenRespawns = w.respawns;
-            if (!w.dead) audio.play(Sfx.RESPAWN);
-        }
-
-        if (w.finished && !wasFinished) {
+        } else if (e instanceof WorldEvent.Respawned) {
+            audio.play(Sfx.RESPAWN); // back at the spawn after a fall (Retry is announced by retried())
+        } else if (e instanceof WorldEvent.Finished) {
             audio.play(lastLevel ? Sfx.ALL_COMPLETE : Sfx.LEVEL_COMPLETE);
         }
-        wasFinished = w.finished;
     }
 
     /** True (and claims the slot) if no splash sounded in the last few ticks. */
