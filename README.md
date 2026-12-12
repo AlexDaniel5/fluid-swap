@@ -45,15 +45,15 @@ spawn square.
 **currents**: pools that flow (see *Currents* below).
 
 1. **Rapids.** Drop off the spawn ledge into an enclosed tunnel whose current
-   (`RAPIDS_FLOW = 240`, rightward) sweeps you along. Weave under, over, then
+   (240 px/s, rightward) sweeps you along. Weave under, over, then
    under three marble baffles. An urchin clings to the roof just past the
    first and another sits on the floor just past the second, so time your
    depth changes.
 2. **Geyser.** The rapids empty into a column of upwelling water
-   (`GEYSER_FLOW = -600`). Hold up and it flings you out well past a normal
+   (600 px/s upward). Hold up and it flings you out well past a normal
    surface burst, onto a ledge 200 px above the surface that a ~170 px burst
    can't reach.
-3. **Backflow.** A second tunnel flows against you (`BACKFLOW_FLOW = -520`),
+3. **Backflow.** A second tunnel flows against you (520 px/s leftward),
    faster than you can swim (`WATER_SPEED = 420`), so swimming alone loses
    ground. Dash upstream (the dash ignores the current and refills in water),
    lining up over, under, then over three baffles between dashes.
@@ -95,10 +95,10 @@ two or more of the earlier mechanics:
    only way on is down through the `CRACKED` lid past its end, and below it
    is lava. Press **E** for the fireball, jump and slam.
 2. **Lava backflow.** The lava runs back toward the lid
-   (`LAVA_BACKFLOW_FLOW = -520`), faster than you can swim. Dash upstream,
+   (520 px/s), faster than you can swim. Dash upstream,
    over the first baffle and under the second.
 3. **Lava geyser.** At the tunnel's end the lava wells upward
-   (`LAVA_GEYSER_FLOW = -600`). Hold up and it flings you onto the ledge 200 px
+   (600 px/s). Hold up and it flings you onto the ledge 200 px
    above.
 4. **Waterfall curtain.** A waterfall pours from a pool in the ceiling,
    across the gap ahead, into a pool below. Nothing passes over or under it,
@@ -141,25 +141,26 @@ You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 
 ```bash
 ./run.sh              # build + launch the game at the level-select menu
-./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, lvl4 likewise)
+./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, ... likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
 ./run.sh test         # build + run the headless collision and audio tests
-./debug.sh            # same as ./run.sh --debug (H toggles the overlay in-game)
+./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
 ```
 
 The **level-select menu** shows one numbered button per level. Press its number
-key (1–4, or the keypad) or click it. Levels are numbered 1–4 in the order
+key (1–5, or the keypad) or click it. Levels are numbered 1–5 in the order
 of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
 platforms, water, waterfalls, hazards, the finish, urchins and the player.
+**F5** reloads the current level from its file (see [Level files](#level-files)).
 
 Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main                # menu (add lvl1..lvl4 and/or --debug)
+java -cp out fluidswap.Main                # menu (add lvl1..lvl5 and/or --debug)
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
@@ -395,6 +396,51 @@ normal exit burst, which is how a geyser launches you. The view draws flowing
 pools with streaks that scroll along the current, each with a bright head
 pointing downstream.
 
+## Level files
+
+Each level is a plain-text file, `levels/level1.txt`, `level2.txt` and so on.
+The game has as many levels as there are files numbered from 1 up, so
+dropping in `level6.txt` adds a sixth level to the menu. Each line is a keyword
+followed by numbers (px, with y pointing down), and `#` starts a comment:
+
+```
+name      The Floating Pools        # shown in the HUD
+size      2800 1700                 # world width, height (the camera clamps to it)
+spawn     540 1080                  # the player's centre at the start of every life
+
+block     x y w h  solid|grass|cracked
+water     x y w h  [flowX flowY]    # still, or with a current (px/s)
+lava      x y w h  [flowX flowY]
+waterfall x y w h                   # should start and end inside pools
+platform  x y w                     # one-way: land on it from above, pass up through it
+hazard    x y w h                   # the pit
+urchin    x y body spine            # centre, shell radius, spine length
+finish    x y w h                   # the flag's trigger; a block top must lie inside it
+pearl     x y                       # centre of the hidden pearl
+```
+
+`name`, `size` and `spawn` appear once each. Everything else can appear any
+number of times, in any order. Plain text rather than JSON or a tile map:
+it needs no parser library, takes comments, diffs cleanly, and allows
+off-grid coordinates. The levels rely on those (a basin rim at 846, for example).
+
+A level file is read every time its level starts, and is checked on load:
+- **Typos** (an unknown keyword, the wrong count of numbers, a bad block
+  type, a missing `spawn`) are reported as `levels/level3.txt:12: ...`.
+- **Layout problems** come from `LevelValidator`: a spawn inside a block or
+  outside the world, overlapping blocks, a finish with nothing to stand on, a
+  waterfall that doesn't reach its pools, a buried pearl. Each one names the
+  line it comes from.
+
+The game won't start a broken level. It stays on the menu, shows the
+first line of the error there and prints the whole report to the terminal.
+To iterate on a layout, run `./debug.sh lvl3`, edit `levels/level3.txt` and
+press **F5**. The level reloads straight away with the hitboxes drawn.
+
+`LevelFile.format()` writes a world back out in the same format, ready for
+an in-game editor to save with. The files come from the old Java builders: a
+one-off check confirmed every one rebuilds the same level, object by object.
+
 ## World events
 
 `World` keeps its state to itself. Controllers drive it through
@@ -432,7 +478,9 @@ instead of reading counters.
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
 | `WorldEvent.java` | what happened during a step (jumped, died, finished, ...), for the view and audio to react to |
-| `Level.java` | the level layouts (`build(n)`, `COUNT`, `name(n)`) |
+| `Level.java` | finds and loads the level files (`build(n)`, `COUNT`, `name(n)`), validating each |
+| `LevelFile.java` | the level file format: parser (errors as `file:line`) and writer |
+| `levels/levelN.txt` | the level layouts, one plain-text file per level |
 | `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
 | `Settings.java` | saves and restores the audio settings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |

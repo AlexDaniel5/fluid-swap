@@ -17,7 +17,7 @@ public final class CollisionTest {
      */
     static java.util.function.Consumer<World> afterRouteStep = w -> { };
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         testIntersectsOverlapping();
         testNoCollisionWhenApart();
         testBallRestsOnGround();
@@ -98,6 +98,9 @@ public final class CollisionTest {
         testPearlDroppedOnDeathAndRestart();
         testPearlStoreKeepsFinds();
         testWorldEvents();
+        testLevelFilesLoad();
+        testLevelFileErrors();
+        testLevelValidationNamesLines();
         testLevel5IsBeatable();
         testLevel5NeedsEveryMechanic();
         testLevel5PearlRoute();
@@ -549,7 +552,7 @@ public final class CollisionTest {
     private static void testSpawnPlatformIsSafe() {
         // In the real level the player should settle on the spawn square's
         // one-way floor and not fall into the pit; goal/pit/platforms exist.
-        World w = Level.build();
+        World w = Level.build(0);
         Player p = w.player;
         for (int i = 0; i < 240 * 3; i++) step(w, 1.0 / 240.0);
         check("spawn settles on the one-way floor (grounded)", p.onGround);
@@ -682,7 +685,7 @@ public final class CollisionTest {
     }
 
     private static void testRealLevelValidates() {
-        java.util.List<String> problems = LevelValidator.validate(Level.build());
+        java.util.List<String> problems = LevelValidator.validate(Level.build(0));
         check("real level passes terrain validation " + problems, problems.isEmpty());
     }
 
@@ -954,9 +957,9 @@ public final class CollisionTest {
             check("level " + (n + 1) + " passes terrain validation " + problems, problems.isEmpty());
         }
         World l2 = Level.build(1);
-        check("level 2 has its own size", l2.width() == Level.L2_WIDTH && l2.height() == Level.L2_HEIGHT);
+        check("level 2 has its own size (4000x1800)", l2.width() == 4000 && l2.height() == 1800);
         World l3 = Level.build(2);
-        check("level 3 has its own size", l3.width() == Level.L3_WIDTH && l3.height() == Level.L3_HEIGHT);
+        check("level 3 has its own size (3600x1800)", l3.width() == 3600 && l3.height() == 1800);
     }
 
     /**
@@ -1125,11 +1128,23 @@ public final class CollisionTest {
         check("swimming into a too-strong current is pushed back", q.pos.x < x0);
     }
 
+    /** Level 2's geyser current (the pool that flows up), from its level file. */
+    private static double level2GeyserFlow() {
+        for (Water w : Level.build(1).waters()) {
+            if (w.flowY < 0) return w.flowY;
+        }
+        throw new AssertionError("level 2 has no geyser");
+    }
+
+    // The top of level 4's pearl basin rim (its right wall, in levels/level4.txt):
+    // below a water burst's peak, above a jump's.
+    static final double L4_BASIN_RIM = 846;
+
     private static void testGeyserLaunchesHigherThanBurst() {
         // Holding up in an upwelling column exits faster than the normal burst.
         Player p = new Player(100, 1950, 20);
         World w = new World(p);
-        w.addWater(new Water(-1000, 1000, 4000, 1000, 0, Level.GEYSER_FLOW));
+        w.addWater(new Water(-1000, 1000, 4000, 1000, 0, level2GeyserFlow()));
         double peakUp = 0;
         for (int i = 0; i < 240 * 3; i++) {
             w.input().holdUp(true);
@@ -1404,7 +1419,7 @@ public final class CollisionTest {
                              if (!p.inWater && p.pos.y < 1000) phase = 32; }
                 // ...drift left over the rim and become the fireball in mid-air...
                 case 32 -> { w.input().move(-1);
-                             wantForm = midAirSwitch && p.left() < 1400 && p.bottom() < Level.L4_BASIN_RIM;
+                             wantForm = midAirSwitch && p.left() < 1400 && p.bottom() < L4_BASIN_RIM;
                              if (p.form == Player.Form.FIRE || p.inWater) phase = 33; }
                 case 33 -> { w.input().move(-1); if (w.carryingPearl()) phase = 34; }
                 // ...then burst out over the tall left wall onto ledge B, and carry on.
@@ -1808,6 +1823,106 @@ public final class CollisionTest {
             readOnly = true;
         }
         check("the level's contents can't be changed from outside", readOnly && w.blocks().size() == 1);
+    }
+
+    // --- level files -------------------------------------------------------
+
+    private static void testLevelFilesLoad() {
+        check("five level files found (" + Level.COUNT + " in " + Level.dir() + ")", Level.COUNT == 5);
+        String[] names = {"The Floating Pools", "The Undertow", "The Sunken Stair",
+                "The Tempered Vault", "The Crucible"};
+        for (int i = 0; i < Level.COUNT && i < names.length; i++) {
+            LevelFile.Loaded l = Level.load(i);
+            check("level " + (i + 1) + " is named '" + names[i] + "' in its file",
+                    l.name().equals(names[i]) && Level.name(i).equals(names[i]));
+            // Writing a level out and reading it back gives the same level.
+            String once = LevelFile.format(l.name(), l.world());
+            LevelFile.Loaded again = LevelFile.parse("round trip", once.lines().toList());
+            check("level " + (i + 1) + " survives a write and re-read",
+                    LevelFile.format(again.name(), again.world()).equals(once));
+        }
+        check("each build is a fresh world (a broken slab doesn't carry over)",
+                Level.build(2) != Level.build(2) && Level.build(2).blocks() != Level.build(2).blocks());
+    }
+
+    /** The message a level source fails with, or "" if it parses. */
+    private static String parseError(String... lines) {
+        try {
+            LevelFile.parse("test.txt", java.util.List.of(lines));
+            return "";
+        } catch (LevelFile.LevelException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static void testLevelFileErrors() {
+        String[] head = {"name Test", "size 1000 800", "spawn 100 100"};
+        check("a minimal level parses", parseError(head).isEmpty());
+        check("comments, blank lines and inline comments are ignored", parseError(
+                "# a level", "", "name  Test  # the name", "size 1000 800", "   ", "spawn 100 100 # here",
+                "block 0 200 400 40 GRASS   # types are case-insensitive").isEmpty());
+
+        String e = parseError("name Test", "size 1000 800", "spawn 100 100", "blok 0 0 10 10 solid");
+        check("an unknown keyword names its line (" + e + ")",
+                e.startsWith("test.txt:4: unknown keyword 'blok'"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 100", "block 0 0 10 10 marble");
+        check("an unknown block type is reported (" + e + ")", e.contains("test.txt:4: unknown block type 'marble'"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 100", "water 0 0 10 10 50");
+        check("a current needs both numbers (" + e + ")", e.contains("test.txt:4: a current needs both"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 abc");
+        check("a non-number is reported (" + e + ")", e.contains("test.txt:3: 'abc' is not a number"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 100", "pearl 5");
+        check("a short line says how many numbers it needs (" + e + ")",
+                e.contains("test.txt:4: pearl needs 2 numbers, got 1"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 100", "hazard 0 0 -5 10");
+        check("negative sizes are refused (" + e + ")", e.contains("test.txt:4: widths and heights must be positive"));
+        e = parseError("name Test", "size 1000 800", "spawn 100 100", "size 10 10");
+        check("a second size is refused (" + e + ")", e.contains("test.txt:4: a second size (the first is on line 2)"));
+        e = parseError("name Test", "size 1000 800");
+        check("a missing spawn is reported (" + e + ")", e.contains("missing 'spawn'"));
+        e = parseError("name Test", "spawn 100 100", "blok", "pearl x 1");
+        check("every mistake is reported at once (" + e + ")",
+                e.contains(":3:") && e.contains(":4:") && e.contains("missing 'size'"));
+    }
+
+    private static void testLevelValidationNamesLines() throws Exception {
+        String[] text = {
+            "name Broken",
+            "size 1000 800",
+            "spawn 100 100",
+            "block 0 80 300 40 solid      # the spawn is inside this",
+            "block 0 300 300 40 grass",
+        };
+        LevelFile.Loaded l = LevelFile.parse("broken.txt", java.util.List.of(text));
+        java.util.List<String> problems = LevelValidator.validate(l.world(), l::lineOf);
+        String all = String.join(" | ", problems);
+        check("validation names the offending line (" + all + ")",
+                all.contains("spawn is inside a block at (0,80 300x40) (line 4)")
+                        && all.contains("level has no finish"));
+
+        java.nio.file.Path tmp = java.nio.file.Files.createTempFile("fluidswap-level", ".txt");
+        try {
+            java.nio.file.Files.write(tmp, java.util.List.of(text));
+            String msg;
+            try {
+                Level.load(tmp);
+                msg = "";
+            } catch (LevelFile.LevelException ex) {
+                msg = ex.getMessage();
+            }
+            check("loading a file with layout problems fails with the file and line",
+                    msg.startsWith(tmp.toString()) && msg.contains("(line 4)"));
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmp);
+        }
+        String missing;
+        try {
+            Level.load(java.nio.file.Path.of("levels", "no-such-level.txt"));
+            missing = "";
+        } catch (LevelFile.LevelException ex) {
+            missing = ex.getMessage();
+        }
+        check("a missing file is reported (" + missing + ")", missing.contains("can't read it"));
     }
 
     // --- event log ---------------------------------------------------------

@@ -1,0 +1,45 @@
+# Level 1: a short, water-forward course. You spawn inside a floating square
+# of water, standing on a one-way platform (a line you can swim up through
+# but not sink down through). Burst up and leap across the gap to a second
+# square, ride the waterfall up to a third square with a grass block, then
+# make one last jump onto the dry finish platform off to the right.
+# Everything below the squares is a bottomless pit.
+#
+# Format: see src/fluidswap/LevelFile.java. Units are px, y points down.
+
+name  The Floating Pools
+size  2800 1700
+spawn 540 1080                       # standing on the spawn bar
+
+# Square 1 (spawn) x[300..780] y[900..1260]. The one-way bar runs through
+# its middle, so you can't sink past it: you progress by swimming up and out.
+water    300 900 480 360
+platform 465 1100 150
+
+# Side walls, and the bottomless pit below everything.
+block  -40 0 40 1700 solid
+block  2800 0 40 1700 solid
+hazard 0 1420 2800 280
+
+# Square 2, the leap target (~160 px gap). Its one-way line is its floor.
+water    940 900 480 360
+platform 940 1260 480
+
+# Square 3 x[1360..2000] y[440..830], with one grass block for footing and
+# a sea urchin guarding the middle of it.
+water  1360 440 640 390
+block  1540 760 280 48 grass
+urchin 1680 742 18 14
+
+# The waterfall: climb it from square 2 up into square 3. It spans the
+# squares' shared x-range, from 40 px inside square 3 down to square 2's floor.
+waterfall 1360 480 60 780
+
+# The finish: a dry grass platform off to the right, with the flag.
+block  2180 520 280 40 grass
+finish 2250 420 180 110
+
+# Hidden pearl: in the air left of square 3, above the gap. Burst out of
+# square 3's surface near its left edge, drifting left, and dash left at the
+# top of the rise. A miss falls back into a pool.
+pearl 1100 262

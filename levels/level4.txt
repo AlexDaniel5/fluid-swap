@@ -1,0 +1,51 @@
+# Level 4: the form toggle (E) is mandatory. Every pit is 480 px wide, wider
+# than a jump plus a dash reaches, so the only way across is down into the
+# liquid, in the right form.
+#  1. Spawn ledge, then lava. Switch to the fireball before stepping off.
+#  2. Landing ledge, then water. Switch back to the water ball.
+#  3. Ledge, then lava again. Switch to the fireball once more.
+#  4. Finish. A dry platform up and to the right, reached by a jump.
+
+name  The Tempered Vault
+size  3600 1800
+spawn 280 980
+
+block  160 1000 440 48 grass         # spawn ledge x[160..600]
+block  -40 0 40 1800 solid
+block  3600 0 40 1800 solid
+hazard 0 1600 3600 200
+
+# Solid floor under everything, and solid cavern walls that bound each pit.
+block 0 1400 3600 60 solid           # floor
+block 0 1048 600 352 solid           # under spawn; pit A's left wall
+block 1080 1048 320 352 solid        # pit A's right wall; under ledge B
+block 1880 1048 360 352 solid        # pit B's right wall; under ledge C
+block 2720 1048 360 352 solid        # pit C's right wall; under ledge D
+
+# Pit A: lava, x[600..1080], between the spawn ledge and ledge B.
+lava  600 1000 480 400
+block 1080 1000 320 48 grass         # ledge B x[1080..1400]
+
+# Hidden pearl: a small lava basin hanging over ledge B's right end. Its rim
+# (846) is just above a jump's reach, so a fireball can't hop in from the
+# ledge. A water ball bursting out of pit B does rise above it: drift left
+# over the rim, switch to the fireball in mid-air, and drop into the lava.
+# Its tall left wall stops a fireball launched out of pit A from dashing in,
+# and its solid floor keeps it clear of anyone on the ledge below.
+block 1260 760 20 160 solid          # tall left wall
+block 1380 846 20 74 solid           # right wall (the rim)
+block 1280 900 100 20 solid          # floor
+lava  1280 856 100 44                # the basin x[1280..1380] y[856..900]
+pearl 1330 872
+
+# Pit B: water, x[1400..1880], between ledge B and ledge C.
+water 1400 1000 480 400
+block 1880 1000 360 48 grass         # ledge C x[1880..2240]
+
+# Pit C: lava, x[2240..2720], between ledge C and ledge D.
+lava  2240 1000 480 400
+block 2720 1000 360 48 grass         # ledge D x[2720..3080]
+
+# The finish: a dry platform up and right of ledge D, with the flag.
+block  3120 900 280 40 grass         # x[3120..3400]
+finish 3200 800 160 110

@@ -1,0 +1,58 @@
+# Level 3: a dry-land course that makes the dash and the slam mandatory.
+#  1. Dash gap. A 280 px gap: a plain jump carries ~190 px, so jump + dash.
+#  2. Cracked lid. Past the landing ledge a CRACKED slab covers a shaft, and
+#     a wall too tall to jump blocks the way on. Jump and slam (T) through it.
+#  3. Cistern. The wall stops short of the cistern floor: swim under it.
+#     Two urchins sit on the floor, so stay high.
+#  4. Urchin ledge. Burst out onto a ledge and hop the urchin in its middle.
+#  5. The climb. Leap into a floating pool and ride its waterfall up.
+#  6. Finish. Burst out of the top pool and dash across a 320 px gap.
+# Smashed slabs are mended when you respawn.
+
+name  The Sunken Stair
+size  3600 1800
+spawn 280 980
+
+# 1. Spawn ledge and the dash gap.
+block  160 1000 400 48 grass         # spawn ledge x[160..560]
+block  -40 0 40 1800 solid
+block  3600 0 40 1800 solid
+hazard 0 1600 3600 200
+block  840 1000 240 48 grass         # landing x[840..1080]
+
+# 2. The cracked lid over the shaft, and the tall wall beyond it. The wall
+# stops 240 px above the cistern floor, leaving a gap to swim through.
+block 1080 1000 200 40 cracked       # the lid x[1080..1280]
+block 1280 560 60 700 solid          # the wall y[560..1260]
+block 1040 1048 40 452 solid         # shaft's left wall
+
+# 3. The cistern. Its floor x[1040..1940] has a CRACKED tile between the
+# two urchins, over a sealed pocket holding the hidden pearl: dive between
+# the urchins and slam underwater to break through, then swim back out.
+block 1040 1500 530 60 solid         # floor x[1040..1570]
+block 1670 1500 270 60 solid         # floor x[1670..1940]
+block 1570 1500 100 40 cracked       # the tile x[1570..1670]
+water 1570 1500 100 90               # pocket y[1500..1590]
+block 1530 1560 40 40 solid          # pocket's left wall
+block 1670 1560 40 40 solid          # pocket's right wall
+block 1570 1590 100 10 solid         # pocket's floor (above the pit)
+pearl 1620 1566
+water 1080 1200 820 300              # the cistern x[1080..1900] y[1200..1500]
+block 1900 1148 40 352 solid         # cistern's right wall
+urchin 1520 1482 18 14               # on the floor
+urchin 1720 1482 18 14
+
+# 4. Ledge above the cistern's right wall, with an urchin to hop.
+block  1900 1100 340 48 grass        # x[1900..2240]
+urchin 2090 1082 18 14
+
+# 5. Two floating pools (each on a one-way floor) joined by a waterfall.
+water     2400 760 400 300           # low pool x[2400..2800] y[760..1060]
+platform  2400 1060 400
+water     2600 300 400 260           # high pool x[2600..3000] y[300..560]
+platform  2600 560 400
+waterfall 2600 340 200 720
+
+# 6. The finish, a dash-length leap from the top pool.
+block  3320 360 220 40 grass         # x[3320..3540]
+finish 3350 260 160 110

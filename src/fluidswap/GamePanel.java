@@ -145,6 +145,8 @@ public final class GamePanel extends JPanel {
     private static final double TOAST_TIME = 1.4;
     private String toast;
     private double toastTime;
+    // Why the last level failed to load (shown on the menu), or null.
+    private String loadError;
 
     private static final class Droplet {
         double x, y, vx, vy, life, maxLife, size;
@@ -189,7 +191,16 @@ public final class GamePanel extends JPanel {
         this.showHitboxes = debug;
         this.inMenu = levelIndex < 0;
         this.levelIndex = Math.max(0, levelIndex);
-        this.world = Level.build(this.levelIndex);
+        World start;
+        try {
+            start = Level.build(this.levelIndex);
+        } catch (RuntimeException e) {
+            // A broken or missing level file: report it on the menu instead.
+            levelLoadFailed(this.levelIndex, e);
+            start = new World(new Player(0, 0, Level.PLAYER_RADIUS));
+            this.inMenu = true;
+        }
+        this.world = start;
         setPreferredSize(new Dimension(VIEW_WIDTH, VIEW_HEIGHT));
         setBackground(new Color(246, 245, 250));
         setFocusable(true);
@@ -229,6 +240,10 @@ public final class GamePanel extends JPanel {
                 }
                 if (debug && c == KeyEvent.VK_H) {
                     showHitboxes = !showHitboxes;
+                    return;
+                }
+                if (debug && c == KeyEvent.VK_F5) {
+                    reloadLevel();
                     return;
                 }
                 setKey(c, true);
@@ -481,15 +496,56 @@ public final class GamePanel extends JPanel {
         }
     }
 
-    /** Switch to level {@code idx} (0-based), leaving the menu if it is open. */
+    /**
+     * Switch to level {@code idx} (0-based), leaving the menu if it is open.
+     * If its file is broken, go to (or stay on) the menu and say why.
+     */
     private void loadLevel(int idx) {
+        World next;
+        try {
+            next = Level.build(idx);
+        } catch (RuntimeException e) {
+            levelLoadFailed(idx, e);
+            if (!inMenu) {
+                inMenu = true;
+                gameAudio.leftGameplay();
+            }
+            return;
+        }
+        loadError = null;
         levelIndex = idx;
-        world = Level.build(idx);
+        world = next;
         blockSprites.clear();
         inMenu = false;
         settingHover = -1;
         resetRunState();
         gameAudio.levelStarted(world);
+    }
+
+    /**
+     * Debug (F5): read the current level's file again and restart it, so an
+     * edit shows up at once. A broken file keeps the level you're in.
+     */
+    private void reloadLevel() {
+        try {
+            World next = Level.build(levelIndex);
+            world = next;
+            blockSprites.clear();
+            resetRunState();
+            gameAudio.levelStarted(world);
+            showToast("RELOADED " + Level.file(levelIndex).getFileName());
+        } catch (RuntimeException e) {
+            System.err.println(e.getMessage());
+            showToast("RELOAD FAILED: SEE THE TERMINAL");
+        }
+    }
+
+    /** Report a level that wouldn't load: all of it to the terminal, its first line on the menu. */
+    private void levelLoadFailed(int idx, RuntimeException e) {
+        String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+        System.err.println("Level " + (idx + 1) + " failed to load:\n" + msg);
+        String first = msg.lines().findFirst().orElse(msg);
+        loadError = "LEVEL " + (idx + 1) + " WON'T LOAD: " + (first.length() > 90 ? first.substring(0, 87) + "..." : first);
     }
 
     /** Clear per-run state (inputs, effects, camera) at the start of a level or retry. */
@@ -1167,6 +1223,12 @@ public final class GamePanel extends JPanel {
 
         int bw = 160, bh = 160, gap = 40;
         int total = Level.COUNT * bw + (Level.COUNT - 1) * gap;
+        if (total > viewW - 80 && Level.COUNT > 0) {
+            // Many levels: shrink the buttons (on the art grid) to fit the window.
+            gap = 20;
+            bw = Math.max(64, ((viewW - 80 - (Level.COUNT - 1) * gap) / Level.COUNT) / PX * PX);
+            total = Level.COUNT * bw + (Level.COUNT - 1) * gap;
+        }
         int x0 = (viewW - total) / 2 / PX * PX;
         int y = (viewH / 2 - bh / 2 + 40) / PX * PX;
         for (int i = 0; i < Level.COUNT; i++) {
@@ -1182,6 +1244,12 @@ public final class GamePanel extends JPanel {
         pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT,
                 viewW / 2, y + bh + 60, 8, 2, new Color(104, 100, 128), null, true);
         drawAudioSettings(g2, viewW, y + bh + 96, new Color(104, 100, 128));
+        if (Level.COUNT == 0) {
+            loadError = "NO LEVEL FILES FOUND IN " + Level.dir().getPath();
+        }
+        if (loadError != null) {
+            pixelText(g2, loadError, viewW / 2, y - 24, 8, 2, new Color(196, 52, 52), null, true);
+        }
     }
 
     /** The pearl marker in a level button's corner: a pearl if found, an empty ring if not. */

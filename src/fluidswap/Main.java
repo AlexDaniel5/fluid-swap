@@ -11,11 +11,17 @@ import javax.swing.SwingUtilities;
  *   <li>{@code lvl1}, {@code lvl2}, ...: skips the menu and starts that level
  *       (e.g. {@code ./run.sh lvl1}).</li>
  *   <li>{@code --debug} (see {@code debug.sh}): draws every collision hitbox and
- *       trigger region over the scene.</li>
+ *       trigger region over the scene. F5 reloads the current level's file.</li>
  * </ul>
+ * The levels are read from {@code levels/levelN.txt} (see {@link Level}).
  */
 public final class Main {
     public static void main(String[] args) {
+        if (Level.COUNT == 0) {
+            System.err.println("No level files found: expected level1.txt in "
+                    + Level.dir().getAbsolutePath() + " (set -Dfluidswap.levels=<folder> to use another).");
+            System.exit(1);
+        }
         boolean debug = false;
         int levelIndex = -1; // negative: show the level-select menu
         for (String arg : args) {
