@@ -324,7 +324,7 @@ found pearls).
   landing fires on touchdown instead of being lost. The view also latches each
   key press, so a tap shorter than one frame still counts.
 
-**Impacts** (`GamePanel`, view only, so `World` and the tests are unaffected).
+**Impacts** (`GamePanel.onEvent`, view only, so `World` and the tests are unaffected).
 Big hits freeze the world for a few frames (hit-stop) and shake the camera,
 easing out:
 
@@ -456,7 +456,7 @@ records from the sealed `WorldEvent` interface: `Jumped`, `Landed`,
 `Dashed`, `SlamStarted`, `SlamBounced`, `BlocksBroken`, `WaterExited`,
 `LiquidEntered`, `FormSwitched`, `PearlCollected`, `Died`, `Respawned` and
 `Finished`. Each record carries what a listener needs, such as where the splash is,
-what killed the player or the run's time. So `GamePanel`'s effects and
+what killed the player or the run's time. So the view (`GamePanel`, `Particles`, `Hud`) and
 `GameAudio` react to them without reading `World`'s internals. The list is
 cleared as each step begins. `restart()` reports nothing (the caller asked
 for it); an automatic respawn after a fall reports `Respawned`. The tests
@@ -481,7 +481,16 @@ instead of reading counters.
 | `Level.java` | finds and loads the level files (`build(n)`, `COUNT`, `name(n)`), validating each |
 | `LevelFile.java` | the level file format: parser (errors as `file:line`) and writer |
 | `levels/levelN.txt` | the level layouts, one plain-text file per level |
-| `GamePanel.java` / `Main.java` | Swing window, fixed-step game loop, menus (level select, pause), rendering |
+| `Main.java` | starts the game window (command-line options) |
+| `GamePanel.java` | the Swing panel: fixed-step game loop, which screen is up, routes keys and the mouse, loads levels, turns world events into hit-stop, shake and effects |
+| `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` |
+| `Camera.java` | follows the player, clamped to the world, plus screen shake |
+| `Particles.java` | the short-lived effects: splashes, smoke, afterimages, shockwaves, sparkles, the carried pearl |
+| `Renderer.java` | draws the world into the pixel canvas: backdrop, terrain, actors, particles; the debug hitboxes |
+| `Hud.java` | in-play text, timer, toasts, fades, and the victory and "YOU DIED" screens |
+| `Menu.java` | the level-select and pause menus |
+| `AudioControls.java` | the volume/mute row on both menus, and the audio hotkeys |
+| `PixelArt.java` | the palette, the art grid, pixel text and buttons: shared drawing helpers |
 | `Settings.java` | saves and restores the audio settings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
@@ -496,7 +505,7 @@ On the dry finish platform stands a simple **flag pole** (`Finish` region).
 **Landing** on it (the trigger requires `onGround`, so the message waits until
 you actually hit the platform rather than grazing the flag mid-jump) enters the
 goal: `World.finished` latches on (it can only trigger once), the player is
-locked in place with all input ignored, the flag turns green, and `GamePanel`
+locked in place with all input ignored, the flag turns green, and the `Hud`
 dims the screen with a brief **"LEVEL COMPLETE!"** title.
 `Finish` follows the same non-solid trigger-region pattern as `Water` and
 `Waterfall`, checked after movement — exactly the slot the engine reserved for
@@ -523,7 +532,7 @@ straight up. It never blocks horizontal movement.
 
 ## Atmosphere, the pit & respawn
 
-**Art style.** Everything is pale, white-palace pixel art. `GamePanel` draws
+**Art style.** Everything is pale, white-palace pixel art. `Renderer` draws
 the world into a low-res canvas where one canvas pixel is one art pixel
 (`PX = 4` screen pixels), with antialiasing off, then scales it up with
 nearest-neighbour filtering. The camera snaps to that grid so nothing shimmers.
