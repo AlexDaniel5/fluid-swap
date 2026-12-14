@@ -21,9 +21,10 @@ import javax.swing.Timer;
  * menu over it), loads levels, and turns world events into view feedback.
  *
  * <p>The work itself lives in the parts it wires together:
- * {@link InputState} (gameplay keys), {@link Camera}, {@link Particles},
+ * {@link Keymap} and {@link InputState} (gameplay keys), {@link Camera}, {@link Particles},
  * {@link Renderer} (the world), {@link Hud} (in-play text and end screens),
- * {@link Menu} and {@link AudioControls} (the menus), and {@link GameAudio}.
+ * {@link Menu}, {@link ControlsScreen} and {@link AudioControls} (the menus),
+ * and {@link GameAudio}.
  */
 public final class GamePanel extends JPanel {
 
@@ -44,6 +45,7 @@ public final class GamePanel extends JPanel {
     private int levelIndex;       // 0-based, see Level.build(int)
     private boolean inMenu;       // the level select is showing
     private boolean paused;       // the pause menu is open over the level (the world doesn't step)
+    private boolean controlsOpen; // the Controls screen is over the level select or the pause menu
     private String loadError;     // why the last level failed to load (shown on the menu), or null
     private long frame;           // animation counter (it keeps running in the menu)
     // Hit-stop: the world freezes this many more seconds on a big hit, so it lands.
@@ -55,11 +57,12 @@ public final class GamePanel extends JPanel {
 
     // One random source for every view effect, so their order is reproducible.
     private final Random fx = new Random();
-    private final InputState input = new InputState();
+    private final Keymap keymap = new Keymap();
+    private final InputState input = new InputState(keymap);
     private final Camera camera = new Camera(fx);
     private final Particles particles = new Particles(fx);
     private final Renderer renderer = new Renderer();
-    private final Hud hud = new Hud();
+    private final Hud hud = new Hud(keymap);
 
     // Sound: the manager plays everything; GameAudio turns world events into sounds.
     private final AudioManager audio;
@@ -67,6 +70,7 @@ public final class GamePanel extends JPanel {
     private final Settings settings;
     private final AudioControls audioControls;
     private final Menu menu;
+    private final ControlsScreen controls;
 
     public GamePanel(int levelIndex) {
         this(levelIndex, false);
@@ -97,9 +101,11 @@ public final class GamePanel extends JPanel {
         audio = AudioManager.start();
         settings = Settings.open();
         settings.loadInto(audio);
+        settings.loadInto(keymap);
         gameAudio = new GameAudio(audio);
         audioControls = new AudioControls(audio, settings);
         menu = new Menu(audio, settings, audioControls);
+        controls = new ControlsScreen(keymap, settings, audio);
         if (!inMenu) {
             gameAudio.levelStarted(world);
         }
@@ -115,7 +121,9 @@ public final class GamePanel extends JPanel {
 
         MouseAdapter mouse = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
-                if (inMenu) {
+                if (controlsOpen) {
+                    handCursor(controls.hover(e.getPoint()));
+                } else if (inMenu) {
                     handCursor(menu.hoverLevelSelect(e.getPoint()));
                 } else if (paused) {
                     handCursor(menu.hoverPause(e.getPoint()));
@@ -125,9 +133,14 @@ public final class GamePanel extends JPanel {
                 }
             }
             @Override public void mouseClicked(MouseEvent e) {
-                if (inMenu) {
+                if (controlsOpen) {
+                    if (controls.click(e.getPoint())) closeControls();
+                } else if (inMenu) {
                     int n = menu.clickLevelSelect(e.getPoint());
-                    if (n >= 0) {
+                    if (n == Menu.OPEN_CONTROLS) {
+                        audio.play(Sfx.UI_SELECT);
+                        openControls();
+                    } else if (n >= 0) {
                         audio.play(Sfx.UI_SELECT);
                         loadLevel(n);
                     }
@@ -184,12 +197,25 @@ public final class GamePanel extends JPanel {
 
     /** A key went down: the audio hotkeys work everywhere; the rest depends on the screen. */
     private void onKey(int c) {
+        if (controlsOpen && controls.capturing()) {
+            controls.key(c); // every key is a candidate binding
+            return;
+        }
         String change = audioControls.hotkey(c);
         if (change != null) {
             showToast(change);
             return;
         }
+        if (controlsOpen) {
+            if (controls.key(c)) closeControls();
+            return;
+        }
         if (inMenu) {
+            if (c == KeyEvent.VK_C) {
+                audio.play(Sfx.UI_SELECT);
+                openControls();
+                return;
+            }
             int n = Menu.levelKey(c);
             if (n >= 0 && n < Level.COUNT) {
                 audio.play(Sfx.UI_SELECT);
@@ -250,9 +276,28 @@ public final class GamePanel extends JPanel {
         repaint();
     }
 
+    /** Show the Controls screen over the level select or the pause menu. */
+    private void openControls() {
+        controlsOpen = true;
+        controls.open();
+        setCursor(Cursor.getDefaultCursor());
+    }
+
+    /** Back to the screen the Controls screen was opened from. */
+    private void closeControls() {
+        controlsOpen = false;
+        input.clear(); // the keys may mean something else now
+        if (inMenu) menu.clearHover();
+        setCursor(Cursor.getDefaultCursor());
+    }
+
     /** Act on a pause-menu item. */
     private void choosePause(int item) {
         audio.play(Sfx.UI_SELECT);
+        if (item == Menu.PAUSE_CONTROLS) {
+            openControls(); // stays paused underneath
+            return;
+        }
         setPaused(false);
         switch (item) {
             case Menu.PAUSE_RESTART -> restartLevel();
@@ -447,7 +492,11 @@ public final class GamePanel extends JPanel {
 
         if (inMenu) {
             renderer.paintBackdrop(g2, viewW, viewH, frame);
-            menu.paintLevelSelect(g2, viewW, viewH, loadError);
+            if (controlsOpen) {
+                controls.paint(g2, viewW, viewH, false);
+            } else {
+                menu.paintLevelSelect(g2, viewW, viewH, loadError);
+            }
             return;
         }
         renderer.paintWorld(g2, viewW, viewH, world, camera, particles,
@@ -456,7 +505,9 @@ public final class GamePanel extends JPanel {
             renderer.paintHitboxes(g2, world, camera, viewW, viewH);
         }
         hud.paint(g2, viewW, viewH, world, levelIndex, lastLevel(), settings);
-        if (paused) {
+        if (paused && controlsOpen) {
+            controls.paint(g2, viewW, viewH, true);
+        } else if (paused) {
             menu.paintPause(g2, viewW, viewH, world, levelIndex);
         }
     }

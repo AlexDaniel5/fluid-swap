@@ -144,7 +144,7 @@ You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 ./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, ... likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
-./run.sh test         # build + run the headless collision and audio tests
+./run.sh test         # build + run the headless collision, audio and controls tests
 ./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
 ```
 
@@ -164,17 +164,32 @@ java -cp out fluidswap.Main                # menu (add lvl1..lvl5 and/or --debug
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
+java -cp out fluidswap.ControlsTest        # key rebinding tests
 ```
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
 climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
 **T** to ground slam, **E** to switch form, **Esc** (or **P**) to pause.
 Audio: **M** mute, **- / +** master volume, **[ / ]** effects volume (menu or
-in-game).
+in-game). These are the default gameplay keys; they can all be changed.
+
+**Rebinding keys.** Open **Controls** from the level select (the button in the
+corner, or **C**) or from the pause menu. Each action has three key slots.
+Click a slot, or pick it with the arrow keys and Enter, then press the new
+key. Backspace or Delete empties a slot, and Esc cancels or goes back. A key
+does only one thing: if it is already used elsewhere, the two slots swap.
+The game refuses to leave an action with no key, and it keeps some keys for
+itself: Esc and P (pause), Enter and R (the end-screen buttons), and the
+audio keys M, - / + and [ / ]. Changes are saved straight away with the other
+settings, and **Reset to defaults** brings back the keys above. The HUD's
+control line always shows your current keys. (`Keymap` holds the bindings,
+`InputState` turns key events into `World.Input` calls through it, and
+`ControlsScreen` is the screen.) Gamepads aren't supported: Java has no
+built-in gamepad API, so they would need a library.
 
 **Pause menu.** Esc opens it mid-level, and so does clicking away from the
-window. The world freezes, and the menu offers **Resume**, **Restart level**
-and **Level select**, plus the same audio row as the level-select menu. Click a
+window. The world freezes, and the menu offers **Resume**, **Restart level**,
+**Controls** and **Level select**, plus the same audio row as the level-select menu. Click a
 button, or use ↑/↓ and Enter. Esc resumes and R restarts.
 
 **Game loop.** `GamePanel` advances the world in fixed 1/60 s steps (the same
@@ -483,7 +498,9 @@ instead of reading counters.
 | `levels/levelN.txt` | the level layouts, one plain-text file per level |
 | `Main.java` | starts the game window (command-line options) |
 | `GamePanel.java` | the Swing panel: fixed-step game loop, which screen is up, routes keys and the mouse, loads levels, turns world events into hit-stop, shake and effects |
-| `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` |
+| `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys, swaps, saving |
+| `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` through the `Keymap` |
+| `ControlsScreen.java` | the Controls screen for rebinding keys (from the level select or the pause menu) |
 | `Camera.java` | follows the player, clamped to the world, plus screen shake |
 | `Particles.java` | the short-lived effects: splashes, smoke, afterimages, shockwaves, sparkles, the carried pearl |
 | `Renderer.java` | draws the world into the pixel canvas: backdrop, terrain, actors, particles; the debug hitboxes |
@@ -491,12 +508,13 @@ instead of reading counters.
 | `Menu.java` | the level-select and pause menus |
 | `AudioControls.java` | the volume/mute row on both menus, and the audio hotkeys |
 | `PixelArt.java` | the palette, the art grid, pixel text and buttons: shared drawing helpers |
-| `Settings.java` | saves and restores the audio settings, best times and found pearls between runs |
+| `Settings.java` | saves and restores the audio settings, key bindings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
 | `AudioManager.java` | loads and mixes sounds, volume/mute, graceful failure |
 | `GameAudio.java` | turns world events into sounds, once per event |
 | `AudioTest.java` | headless audio tests: assets, mixer, every trigger over real level routes |
+| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys, the Controls screen |
 | `tools/SfxGen.java` | synthesizes the `assets/sfx/*.wav` files |
 
 ## Finish stage

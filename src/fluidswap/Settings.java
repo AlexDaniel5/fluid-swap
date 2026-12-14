@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
- * Saves the audio settings (master and effects volume, mute), each
- * level's best time and which hidden pearls have been found, between runs,
+ * Saves the audio settings (master and effects volume, mute), the key
+ * bindings, each level's best time and which hidden pearls have been found, between runs,
  * using the JDK's built-in {@link Preferences} store, so there are no files
  * or dependencies to manage. On Linux and macOS that is a small XML file
  * under {@code ~/.java/.userPrefs}; on Windows, the registry.
@@ -21,6 +21,7 @@ final class Settings {
     private static final String MUTED = "audio.muted";
     private static final String BEST = "best.lvl"; // + level number (1-based), in ms
     private static final String PEARL = "pearl.lvl"; // + level number (1-based)
+    private static final String KEYS = "keys";
 
     /** Best times in ms by 0-based level, so they work this session even without a store. */
     private final Map<Integer, Long> bestMs = new HashMap<>();
@@ -68,6 +69,30 @@ final class Settings {
             prefs.putInt(MASTER, audio.masterStep());
             prefs.putInt(SFX, audio.sfxStep());
             prefs.putBoolean(MUTED, audio.muted());
+            prefs.flush();
+        } catch (Exception e) {
+            warn();
+        }
+    }
+
+    /** Apply the saved key bindings to {@code keymap}; none saved, or unreadable, keeps the defaults. */
+    void loadInto(Keymap keymap) {
+        if (prefs == null) return;
+        try {
+            String saved = prefs.get(KEYS, null);
+            if (saved != null && !keymap.decode(saved)) {
+                System.err.println("[settings] The saved key bindings are invalid; using the defaults.");
+            }
+        } catch (RuntimeException e) {
+            warn();
+        }
+    }
+
+    /** Save the key bindings (the defaults are saved as no entry at all). */
+    void saveFrom(Keymap keymap) {
+        if (prefs == null) return;
+        try {
+            if (keymap.isDefault()) prefs.remove(KEYS); else prefs.put(KEYS, keymap.encode());
             prefs.flush();
         } catch (Exception e) {
             warn();

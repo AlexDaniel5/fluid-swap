@@ -49,6 +49,11 @@ final class Hud {
     private RunResult result;
     private final Rectangle overlayBtn = new Rectangle();
     private boolean btnHover;
+    private final Keymap keymap;
+
+    Hud(Keymap keymap) {
+        this.keymap = keymap;
+    }
 
     /** A new run: no result yet, fade in from dark, button not hovered. */
     void reset() {
@@ -145,7 +150,15 @@ final class Hud {
             case LAND -> "LAND (slow)";
             case AIR -> "AIR (medium)";
         };
-        pixelText(g2, "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   Climb down: S/↓   Dash: F   Slam: T   Form: E   Pause: Esc   Mute: M",
+        // The keys as the player has bound them (the defaults read
+        // "Move: A/D or ←/→   Jump/Swim/Climb up: Space/W/↑   ...").
+        pixelText(g2, "Move: " + keymap.moveNames()
+                + "   Jump/Swim/Climb up: " + keymap.names(Keymap.Action.JUMP, "/")
+                + "   Climb down: " + keymap.names(Keymap.Action.DOWN, "/")
+                + "   Dash: " + keymap.names(Keymap.Action.DASH, "/")
+                + "   Slam: " + keymap.names(Keymap.Action.SLAM, "/")
+                + "   Form: " + keymap.names(Keymap.Action.FORM, "/")
+                + "   Pause: Esc   Mute: M",
                 12, 22, 9, 2, HUD_INK, MARBLE_HI, false);
         String dash = p.dashing() ? "DASHING"
                 : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
@@ -155,7 +168,8 @@ final class Hud {
                 + "   dash: " + dash + "   slam: " + slam,
                 12, 44, 9, 2, HUD_INK, MARBLE_HI, false);
         String form = p.form == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
-        String swap = world.formSwitchUnsafe() ? "[E: UNSAFE here]" : "[E to switch]";
+        String formKey = keymap.names(Keymap.Action.FORM, "/");
+        String swap = world.formSwitchUnsafe() ? "[" + formKey + ": UNSAFE here]" : "[" + formKey + " to switch]";
         pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
                 + "   Form: " + form + "  " + swap,
                 12, 66, 9, 2, HUD_INK, MARBLE_HI, false);

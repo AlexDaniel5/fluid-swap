@@ -24,16 +24,19 @@ import java.awt.event.KeyEvent;
 /**
  * The two menus: the level select (one numbered button per level, chosen
  * with its number key or a click, with best times and found pearls) and the
- * pause menu (Resume / Restart level / Level select, chosen with a click or
- * ↑/↓ and Enter). Both carry the {@link AudioControls} row.
+ * pause menu (Resume / Restart level / Controls / Level select, chosen with a
+ * click or ↑/↓ and Enter). Both carry the {@link AudioControls} row, and both
+ * lead to the {@link ControlsScreen}.
  *
  * <p>The menus lay out their hit areas as they draw, and report what was
  * chosen; the panel decides what happens.
  */
 final class Menu {
 
-    static final String[] PAUSE_ITEMS = {"Resume", "Restart level", "Level select"};
-    static final int PAUSE_RESUME = 0, PAUSE_RESTART = 1, PAUSE_LEVELS = 2;
+    static final String[] PAUSE_ITEMS = {"Resume", "Restart level", "Controls", "Level select"};
+    static final int PAUSE_RESUME = 0, PAUSE_RESTART = 1, PAUSE_CONTROLS = 2, PAUSE_LEVELS = 3;
+    /** {@link #clickLevelSelect} result for the Controls button. */
+    static final int OPEN_CONTROLS = -2;
 
     private final AudioManager audio;
     private final Settings settings;
@@ -41,6 +44,8 @@ final class Menu {
 
     private final Rectangle[] levelBtns = new Rectangle[Level.COUNT];
     private int levelHover = -1;
+    private final Rectangle controlsBtn = new Rectangle();
+    private boolean controlsHover;
     private final Rectangle[] pauseBtns = new Rectangle[PAUSE_ITEMS.length];
     private int pauseSel; // highlighted item (keyboard and mouse share it)
 
@@ -57,6 +62,7 @@ final class Menu {
     /** Forget what was hovered (on arriving at the level select). */
     void clearHover() {
         levelHover = -1;
+        controlsHover = false;
         audioRow.clearHover();
     }
 
@@ -72,14 +78,21 @@ final class Menu {
         int h = levelAt(p);
         if (h >= 0 && h != levelHover) audio.play(Sfx.UI_HOVER);
         levelHover = h;
+        boolean overControls = controlsBtn.contains(p);
+        if (overControls && !controlsHover) audio.play(Sfx.UI_HOVER);
+        controlsHover = overControls;
         boolean overSetting = audioRow.hover(p);
-        return h >= 0 || overSetting;
+        return h >= 0 || overControls || overSetting;
     }
 
-    /** A click on the level select: the level chosen (0-based), or -1 (audio controls act themselves). */
+    /**
+     * A click on the level select: the level chosen (0-based), {@link #OPEN_CONTROLS},
+     * or -1 (audio controls act themselves).
+     */
     int clickLevelSelect(Point p) {
         int n = levelAt(p);
         if (n >= 0) return n;
+        if (controlsBtn.contains(p)) return OPEN_CONTROLS;
         audioRow.click(p);
         return -1;
     }
@@ -118,6 +131,8 @@ final class Menu {
         pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT,
                 viewW / 2, y + bh + 60, 8, 2, HUD_INK, null, true);
         audioRow.paint(g2, viewW, y + bh + 96, HUD_INK);
+        controlsBtn.setBounds((viewW - 24 - 216) / PX * PX, 24, 216, 44);
+        pixelButton(g2, "Controls (C)", controlsBtn, controlsHover, 10, 2);
         String error = Level.COUNT == 0 ? "NO LEVEL FILES FOUND IN " + Level.dir().getPath() : loadError;
         if (error != null) {
             pixelText(g2, error, viewW / 2, y - 24, 8, 2, new Color(196, 52, 52), null, true);
