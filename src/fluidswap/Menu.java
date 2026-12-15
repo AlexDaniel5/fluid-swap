@@ -133,7 +133,7 @@ final class Menu {
         audioRow.paint(g2, viewW, y + bh + 96, HUD_INK);
         controlsBtn.setBounds((viewW - 24 - 216) / PX * PX, 24, 216, 44);
         pixelButton(g2, "Controls (C)", controlsBtn, controlsHover, 10, 2);
-        String error = Level.COUNT == 0 ? "NO LEVEL FILES FOUND IN " + Level.dir().getPath() : loadError;
+        String error = Level.COUNT == 0 ? "NO LEVEL FILES FOUND IN " + Level.dir() : loadError;
         if (error != null) {
             pixelText(g2, error, viewW / 2, y - 24, 8, 2, new Color(196, 52, 52), null, true);
         }

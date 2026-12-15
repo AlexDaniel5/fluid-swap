@@ -36,8 +36,8 @@ public final class Urchin {
 
     /** @return true if the player's circle touches the urchin's lethal circle. */
     public boolean touches(Player p) {
-        double dx = p.pos.x - x, dy = p.pos.y - y;
-        double reach = p.radius + hitRadius();
+        double dx = p.x() - x, dy = p.y() - y;
+        double reach = p.radius() + hitRadius();
         return dx * dx + dy * dy < reach * reach;
     }
 

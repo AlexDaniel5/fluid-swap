@@ -435,7 +435,7 @@ public final class GamePanel extends JPanel {
      * {@link Particles#update}.)
      */
     private void onEvent(WorldEvent e) {
-        double r = world.player.radius;
+        double r = world.player.radius();
         if (e instanceof WorldEvent.Dashed d) {
             particles.dashPuff(d, r);
         } else if (e instanceof WorldEvent.SlamStarted s) {

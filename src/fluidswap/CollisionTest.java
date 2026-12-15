@@ -142,12 +142,12 @@ public final class CollisionTest {
         simulate(w, 3.0); // let it fall and settle
 
         // Bottom of the circle should rest on the ground surface.
-        double bottom = p.pos.y + p.radius;
+        double bottom = p.y() + p.radius();
         check("ball lands and rests on ground (bottom≈500, got " + round(bottom) + ")",
                 Math.abs(bottom - 500) < 1.0);
-        check("ball is marked onGround", p.onGround);
-        check("vertical velocity settled to ~0 (got " + round(p.vel.y) + ")",
-                Math.abs(p.vel.y) < 1.0);
+        check("ball is marked onGround", p.onGround());
+        check("vertical velocity settled to ~0 (got " + round(p.vy()) + ")",
+                Math.abs(p.vy()) < 1.0);
     }
 
     private static void testBallStoppedByWall() {
@@ -159,20 +159,20 @@ public final class CollisionTest {
 
         simulate(w, 2.0);
 
-        check("ball stopped by wall (right≈200, got " + round(p.pos.x + p.radius) + ")",
-                p.pos.x + p.radius <= 200.5);
-        check("ball did not tunnel through wall", p.pos.x < 200);
+        check("ball stopped by wall (right≈200, got " + round(p.x() + p.radius()) + ")",
+                p.x() + p.radius() <= 200.5);
+        check("ball did not tunnel through wall", p.x() < 200);
     }
 
     private static void testBallFallsThroughEmptySpace() {
         Player p = new Player(100, 100, 20);
         World w = new World(p); // no terrain at all
-        double startY = p.pos.y;
+        double startY = p.y();
 
         simulate(w, 0.5);
 
-        check("ball falls under gravity when nothing to hit", p.pos.y > startY + 10);
-        check("ball is not grounded in empty space", !p.onGround);
+        check("ball falls under gravity when nothing to hit", p.y() > startY + 10);
+        check("ball is not grounded in empty space", !p.onGround());
     }
 
     private static void testCornerPushOut() {
@@ -183,7 +183,7 @@ public final class CollisionTest {
         check("corner overlap is detected", hit.collided);
 
         // Applying the push should remove the overlap.
-        p.pos.add(hit.pushX, hit.pushY);
+        p.moveBy(hit.pushX, hit.pushY);
         check("push resolves the corner overlap", !Collision.intersects(p, b));
     }
 
@@ -191,13 +191,13 @@ public final class CollisionTest {
         Player p = new Player(100, 100, 20);
         World w = new World(p);
 
-        p.inWater = false; p.onGround = true;
+        p.setInWater(false); p.setOnGround(true);
         check("land speed is slowest", w.activeMoveSpeed() == World.LAND_SPEED);
 
-        p.onGround = false;
+        p.setOnGround(false);
         check("air speed is medium", w.activeMoveSpeed() == World.AIR_SPEED);
 
-        p.inWater = true;
+        p.setInWater(true);
         check("water speed is fastest", w.activeMoveSpeed() == World.WATER_SPEED);
 
         check("ordering land < air < water",
@@ -209,13 +209,13 @@ public final class CollisionTest {
         World w = new World(p);
         w.addWater(new Water(50, 200, 200, 200)); // covers the player
         step(w, 1.0 / 240.0);
-        check("player detected in water", p.inWater);
+        check("player detected in water", p.inWater());
 
         // Moving in water uses the fast speed and covers more ground than on land.
         Player land = new Player(100, 100, 20);
         World lw = new World(land);
         lw.addBlock(new Block(0, 140, 400, 60, Block.Type.SOLID)); // floor to stand on
-        land.onGround = true;
+        land.setOnGround(true);
         lw.input().move(1);
         for (int i = 0; i < 60; i++) step(lw, 1.0 / 60.0);
 
@@ -225,8 +225,8 @@ public final class CollisionTest {
         sw.input().move(1);
         for (int i = 0; i < 60; i++) step(sw, 1.0 / 60.0);
 
-        double landDist = land.pos.x - 100;
-        double swimDist = swim.pos.x - 100;
+        double landDist = land.x() - 100;
+        double swimDist = swim.x() - 100;
         check("travels farther in water than on land (water=" + round(swimDist)
                 + ", land=" + round(landDist) + ")", swimDist > landDist);
     }
@@ -237,23 +237,23 @@ public final class CollisionTest {
         w.addBlock(new Block(-2000, 120, 6000, 60, Block.Type.SOLID)); // long floor
         w.input().move(1);
         simulate(w, 1.0);
-        check("reaches land top speed moving right (got " + round(p.vel.x) + ")",
-                Math.abs(p.vel.x - World.LAND_SPEED) < 0.01);
+        check("reaches land top speed moving right (got " + round(p.vx()) + ")",
+                Math.abs(p.vx() - World.LAND_SPEED) < 0.01);
 
         w.input().move(-1);
         step(w, 1.0 / 60.0);
-        check("one frame after reversing, still moving right (got " + round(p.vel.x) + ")",
-                p.vel.x > 0);
+        check("one frame after reversing, still moving right (got " + round(p.vx()) + ")",
+                p.vx() > 0);
 
         simulate(w, 1.0);
-        check("eventually reaches top speed moving left (got " + round(p.vel.x) + ")",
-                Math.abs(p.vel.x + World.LAND_SPEED) < 0.01);
+        check("eventually reaches top speed moving left (got " + round(p.vx()) + ")",
+                Math.abs(p.vx() + World.LAND_SPEED) < 0.01);
 
         w.input().move(0);
         step(w, 1.0 / 60.0);
-        check("releasing input slows rather than stops instantly", p.vel.x < 0);
+        check("releasing input slows rather than stops instantly", p.vx() < 0);
         simulate(w, 1.0);
-        check("coasts to a stop with no input", p.vel.x == 0);
+        check("coasts to a stop with no input", p.vx() == 0);
     }
 
     private static void testTurnAroundTimeIsSpeedIndependent() {
@@ -279,13 +279,13 @@ public final class CollisionTest {
             w.addWater(new Water(-5000, 0, 10000, 5000));
         } else {
             w.addBlock(new Block(-5000, 120, 10000, 60, Block.Type.SOLID));
-            p.onGround = true;
+            p.setOnGround(true);
         }
         w.input().move(1);
         for (int i = 0; i < 240; i++) step(w, dt); // reach top speed moving right
         w.input().move(-1);                            // flip input
         int frames = 0;
-        while (p.vel.x > 0 && frames < 1000) { step(w, dt); frames++; }
+        while (p.vx() > 0 && frames < 1000) { step(w, dt); frames++; }
         return frames;
     }
 
@@ -299,26 +299,26 @@ public final class CollisionTest {
         sw.addWater(new Water(-1000, 0, 4000, 4000)); // deep, fully submerged
         sw.input().holdUp(true);                             // hold "up"
 
-        double startY = swim.pos.y;
+        double startY = swim.y();
         for (int i = 0; i < 60; i++) step(sw, dt);      // let the ascent ramp in
-        double v1 = swim.vel.y;      // upward is negative
+        double v1 = swim.vy();      // upward is negative
         for (int i = 0; i < 60; i++) step(sw, dt);
-        double vLater = swim.vel.y;
+        double vLater = swim.vy();
 
         check("swimming up ascends (upward velocity, got " + round(v1) + ")", v1 < 0);
         check("ascent settles at the steady swim-up speed (got " + round(-v1) + ")",
                 Math.abs(-v1 - World.WATER_SWIM_UP_SPEED) < 0.01);
         check("ascent is sustained, not a decaying burst (earlier=" + round(v1)
                 + ", later=" + round(vLater) + ")", Math.abs(vLater - v1) < 0.01);
-        check("ascent actually carries the swimmer up", swim.pos.y < startY - 50);
+        check("ascent actually carries the swimmer up", swim.y() < startY - 50);
 
         // A land jump is still a single impulse at ~JUMP_SPEED.
         Player land = new Player(100, 100, 20);
         World lw = new World(land);
-        land.onGround = true;
+        land.setOnGround(true);
         lw.input().pressJump();
         step(lw, dt);
-        double landJumpSpeed = -land.vel.y;
+        double landJumpSpeed = -land.vy();
         check("land jump unchanged (~JUMP_SPEED, got " + round(landJumpSpeed) + ")",
                 Math.abs(landJumpSpeed - World.JUMP_SPEED) < 10);
     }
@@ -345,7 +345,7 @@ public final class CollisionTest {
         w.input().holdUp(false);
         w.input().holdDown(true); // now dive
         int frames = 0;
-        while (p.vel.y < 0 && frames < 2000) { step(w, dt); frames++; }
+        while (p.vy() < 0 && frames < 2000) { step(w, dt); frames++; }
         return frames;
     }
 
@@ -362,8 +362,8 @@ public final class CollisionTest {
             w.input().holdUp(true);       // swimming up
             w.input().pressJump(); // jump held
             step(w, dt);
-            peakUp = Math.min(peakUp, p.vel.y);
-            if (!p.inWater) leftWater = true;
+            peakUp = Math.min(peakUp, p.vy());
+            if (!p.inWater()) leftWater = true;
         }
         check("player breaks the surface", leftWater);
         check("exit jump bursts faster than a land jump (peak up=" + round(-peakUp) + ")",
@@ -422,9 +422,9 @@ public final class CollisionTest {
 
         w.restart();
         check("restart clears completion", !w.isFinished() && w.finishElapsed() == 0);
-        check("restart returns player to spawn (got " + round(p.pos.x) + "," + round(p.pos.y) + ")",
-                p.pos.x == 100 && p.pos.y == 100);
-        check("restart clears velocity", p.vel.x == 0 && p.vel.y == 0);
+        check("restart returns player to spawn (got " + round(p.x()) + "," + round(p.y()) + ")",
+                p.x() == 100 && p.y() == 100);
+        check("restart clears velocity", p.vx() == 0 && p.vy() == 0);
 
         simulate(w, 2.0);
         check("level can be completed again after restart", w.isFinished());
@@ -442,13 +442,13 @@ public final class CollisionTest {
         check("landing on the finish completes the level", w.isFinished());
 
         // Latches and locks the player: driving input does nothing afterward.
-        double lockedX = p.pos.x;
+        double lockedX = p.x();
         w.input().move(1);
         w.input().pressJump();
         for (int i = 0; i < 240; i++) step(w, dt);
         check("completion latches (stays finished)", w.isFinished());
         check("player is locked after finishing (no horizontal travel, x="
-                + round(p.pos.x) + ")", Math.abs(p.pos.x - lockedX) < 0.5);
+                + round(p.x()) + ")", Math.abs(p.x() - lockedX) < 0.5);
         check("finish timer advances for the end sequence (" + round(w.finishElapsed()) + "s)",
                 w.finishElapsed() > 0.9);
     }
@@ -461,7 +461,7 @@ public final class CollisionTest {
         w.addFinish(new Finish(0, 0, 400, 400)); // player is inside it but falling
         for (int i = 0; i < 10; i++) step(w, dt);
         check("finish does not trigger while airborne in the region",
-                !w.isFinished() && !p.onGround);
+                !w.isFinished() && !p.onGround());
     }
 
     private static void testFinishNotTriggeredWhenAway() {
@@ -469,7 +469,7 @@ public final class CollisionTest {
         World w = new World(p);
         w.addBlock(new Block(0, 140, 400, 60, Block.Type.SOLID)); // floor
         w.addFinish(new Finish(3000, 3000, 100, 100));            // far away
-        p.onGround = true;
+        p.setOnGround(true);
         for (int i = 0; i < 120; i++) step(w, 1.0 / 240.0);
         check("goal not triggered when the player is nowhere near it", !w.isFinished());
     }
@@ -494,7 +494,7 @@ public final class CollisionTest {
 
         w.retry();
         check("retry revives at spawn", !w.isDead() && !w.killedByEnemy()
-                && p.pos.x == w.spawnX() && p.pos.y == w.spawnY());
+                && p.x() == w.spawnX() && p.y() == w.spawnY());
     }
 
     private static void testUrchinSparesNearbyPlayer() {
@@ -513,12 +513,12 @@ public final class CollisionTest {
         w.addHazard(new Hazard(0, 1000, 2000, 200));                // deadly depths, far below
 
         for (int i = 0; i < 180; i++) step(w, dt); // settle on the spawn ground
-        double restY = p.pos.y;
+        double restY = p.y();
         check("not dead during normal play", !w.isDead());
 
         // Fall into the hazard.
-        p.pos.x = 800;
-        p.pos.y = 1100;
+        p.setX(800);
+        p.setY(1100);
         step(w, dt);
         check("entering a hazard kills the player", w.isDead());
 
@@ -531,12 +531,12 @@ public final class CollisionTest {
         // After the sequence, respawn at the spawn point.
         for (int i = 0; i < 20; i++) step(w, dt);
         check("respawns (death cleared)", !w.isDead());
-        check("respawns at the spawn x (got " + round(p.pos.x) + ")", Math.abs(p.pos.x - 500) < 1.0);
+        check("respawns at the spawn x (got " + round(p.x()) + ")", Math.abs(p.x() - 500) < 1.0);
 
         // And lands safely back on the spawn ground.
         for (int i = 0; i < 240; i++) step(w, dt);
-        check("respawn settles on safe ground (y≈" + round(restY) + ", got " + round(p.pos.y) + ")",
-                p.onGround && Math.abs(p.pos.y - restY) < 2.0 && !w.isDead());
+        check("respawn settles on safe ground (y≈" + round(restY) + ", got " + round(p.y()) + ")",
+                p.onGround() && Math.abs(p.y() - restY) < 2.0 && !w.isDead());
     }
 
     private static void testNoDeathOnSafeGround() {
@@ -544,7 +544,7 @@ public final class CollisionTest {
         World w = new World(p);
         w.addBlock(new Block(0, 140, 400, 60, Block.Type.SOLID));
         w.addHazard(new Hazard(2000, 2000, 100, 100)); // far away
-        p.onGround = true;
+        p.setOnGround(true);
         for (int i = 0; i < 240; i++) step(w, 1.0 / 240.0);
         check("no death when standing safely away from hazards", !w.isDead());
     }
@@ -555,9 +555,9 @@ public final class CollisionTest {
         World w = Level.build(0);
         Player p = w.player;
         for (int i = 0; i < 240 * 3; i++) step(w, 1.0 / 240.0);
-        check("spawn settles on the one-way floor (grounded)", p.onGround);
+        check("spawn settles on the one-way floor (grounded)", p.onGround());
         check("player does not die on the spawn platform", !w.isDead());
-        check("spawn floats in water", p.inWater);
+        check("spawn floats in water", p.inWater());
         check("level has a finish, a pit hazard and a one-way platform",
                 !w.finishes().isEmpty() && !w.hazards().isEmpty() && !w.platforms().isEmpty());
     }
@@ -569,9 +569,9 @@ public final class CollisionTest {
         w.addPlatform(new Platform(50, 300, 200)); // line at y=300, x[50..250]
         simulate(w, 2.0); // fall onto it
         check("a descending player lands on the one-way line (bottom≈300, got "
-                + round(p.pos.y + p.radius) + ")", Math.abs((p.pos.y + p.radius) - 300) < 1.0);
-        check("resting on the one-way line marks onGround", p.onGround);
-        check("did not tunnel through the one-way line", p.pos.y + p.radius <= 300.5);
+                + round(p.y() + p.radius()) + ")", Math.abs((p.y() + p.radius()) - 300) < 1.0);
+        check("resting on the one-way line marks onGround", p.onGround());
+        check("did not tunnel through the one-way line", p.y() + p.radius() <= 300.5);
     }
 
     private static void testOneWayPlatformPassesFromBelow() {
@@ -579,11 +579,11 @@ public final class CollisionTest {
         Player p = new Player(100, 360, 20); // starts below the line
         World w = new World(p);
         w.addPlatform(new Platform(50, 300, 200)); // line at y=300
-        p.vel.y = -600; // launched upward
+        p.setVy(-600); // launched upward
         boolean roseAbove = false;
         for (int i = 0; i < 60; i++) {
             step(w, dt);
-            if (p.pos.y + p.radius < 300) { roseAbove = true; break; }
+            if (p.y() + p.radius() < 300) { roseAbove = true; break; }
         }
         check("a rising player passes up through the one-way line", roseAbove);
     }
@@ -593,7 +593,7 @@ public final class CollisionTest {
         World w = new World(p);
         w.addWaterfall(new Waterfall(60, 100, 80, 400)); // covers the player
         step(w, 1.0 / 240.0);
-        check("player detected on waterfall", p.onWaterfall);
+        check("player detected on waterfall", p.onWaterfall());
         // A waterfall only governs vertical climbing; horizontal speed is the
         // normal medium (airborne here, since not grounded or in water).
         check("waterfall leaves horizontal speed unaffected (got "
@@ -607,13 +607,13 @@ public final class CollisionTest {
         w.addWaterfall(new Waterfall(60, 0, 80, 800)); // tall column around the player
         w.input().holdUp(true);                               // hold "up" to climb
 
-        double startY = p.pos.y;
+        double startY = p.y();
         simulate(w, 1.0);
 
         // Climbing beats gravity: the player ends up clearly higher than it began.
         check("holding up climbs the waterfall (rose from " + round(startY)
-                + " to " + round(p.pos.y) + ")", p.pos.y < startY - 50);
-        check("still on the waterfall while climbing", p.onWaterfall);
+                + " to " + round(p.y()) + ")", p.y() < startY - 50);
+        check("still on the waterfall while climbing", p.onWaterfall());
     }
 
     private static void testWaterfallSlipIsSlow() {
@@ -622,15 +622,15 @@ public final class CollisionTest {
         Player p = new Player(100, 100, 20);
         World w = new World(p);
         w.addWaterfall(new Waterfall(60, 0, 80, 4000));
-        double startY = p.pos.y;
+        double startY = p.y();
         simulate(w, 1.0);
-        double slipDist = p.pos.y - startY;
+        double slipDist = p.y() - startY;
 
         Player fall = new Player(100, 100, 20);
         World fw = new World(fall); // empty: pure gravity free-fall
-        double fallStart = fall.pos.y;
+        double fallStart = fall.y();
         simulate(fw, 1.0);
-        double fallDist = fall.pos.y - fallStart;
+        double fallDist = fall.y() - fallStart;
 
         check("clinging slip is downward but gentle (slip=" + round(slipDist) + ")",
                 slipDist > 0 && slipDist < 120);
@@ -642,8 +642,8 @@ public final class CollisionTest {
         Player p = new Player(100, 0, 20);
         World w = new World(p); // empty: free-fall
         simulate(w, 3.0);
-        check("free-fall is capped at MAX_FALL_SPEED (got " + round(p.vel.y) + ")",
-                p.vel.y <= World.MAX_FALL_SPEED + 1e-9);
+        check("free-fall is capped at MAX_FALL_SPEED (got " + round(p.vy()) + ")",
+                p.vy() <= World.MAX_FALL_SPEED + 1e-9);
     }
 
     private static void testNoTunnelingOnLongFrame() {
@@ -652,11 +652,11 @@ public final class CollisionTest {
         Player p = new Player(100, 0, 20);
         World w = new World(p);
         w.addBlock(new Block(0, 200, 400, 40, Block.Type.GRASS));
-        p.vel.y = World.MAX_FALL_SPEED;
+        p.setVy(World.MAX_FALL_SPEED);
         step(w, 0.25);
         check("long frame does not tunnel through a thin block (bottom="
                 + round(p.bottom()) + ")", Math.abs(p.bottom() - 200) < 1.0);
-        check("landed on the block after a long frame", p.onGround);
+        check("landed on the block after a long frame", p.onGround());
     }
 
     private static void testWaterfallTakesPriorityOverWater() {
@@ -667,8 +667,8 @@ public final class CollisionTest {
         w.input().holdUp(true);
         step(w, 1.0 / 240.0);
         check("waterfall beats water when both overlap", p.medium() == Player.Medium.WATERFALL);
-        check("…so the climb speed applies, not swimming (vy=" + round(p.vel.y) + ")",
-                p.vel.y == -World.CLIMB_SPEED);
+        check("…so the climb speed applies, not swimming (vy=" + round(p.vy()) + ")",
+                p.vy() == -World.CLIMB_SPEED);
     }
 
     private static void testWalkAcrossAdjacentBlocks() {
@@ -677,11 +677,11 @@ public final class CollisionTest {
         World w = new World(p);
         w.addBlock(new Block(0, 140, 200, 60, Block.Type.GRASS));
         w.addBlock(new Block(200, 140, 200, 60, Block.Type.GRASS));
-        p.onGround = true;
+        p.setOnGround(true);
         w.input().move(1);
         simulate(w, 1.0);
-        check("walked across the block seam (x=" + round(p.pos.x) + ")", p.pos.x > 250);
-        check("stayed grounded across the seam", p.onGround);
+        check("walked across the block seam (x=" + round(p.x()) + ")", p.x() > 250);
+        check("stayed grounded across the seam", p.onGround());
     }
 
     private static void testRealLevelValidates() {
@@ -718,17 +718,17 @@ public final class CollisionTest {
         double dt = 1.0 / 240.0;
         step(w, dt);
         check("dash starts on request", p.dashing());
-        double y0 = p.pos.y;
-        double x0 = p.pos.x - World.DASH_SPEED * dt;
+        double y0 = p.y();
+        double x0 = p.x() - World.DASH_SPEED * dt;
         while (p.dashing()) step(w, dt);
-        double dist = p.pos.x - x0;
+        double dist = p.x() - x0;
         double expected = World.DASH_SPEED * World.DASH_DURATION;
         check("dash covers ~DASH_SPEED*DASH_DURATION (" + round(expected) + ", got " + round(dist) + ")",
                 Math.abs(dist - expected) < World.DASH_SPEED * dt * 1.5);
-        check("dash ignores gravity: no drop mid-air (dy=" + round(p.pos.y - y0) + ")",
-                Math.abs(p.pos.y - y0) < 0.01);
-        check("after the dash speed drops back to the medium cap (vx=" + round(p.vel.x) + ")",
-                Math.abs(p.vel.x) <= World.AIR_SPEED + 1e-9);
+        check("dash ignores gravity: no drop mid-air (dy=" + round(p.y() - y0) + ")",
+                Math.abs(p.y() - y0) < 0.01);
+        check("after the dash speed drops back to the medium cap (vx=" + round(p.vx()) + ")",
+                Math.abs(p.vx()) <= World.AIR_SPEED + 1e-9);
     }
 
     private static void testDashFollowsFacing() {
@@ -737,11 +737,11 @@ public final class CollisionTest {
         w.input().move(-1);
         step(w, 1.0 / 240.0);   // face left
         w.input().move(0);
-        double x0 = p.pos.x;
+        double x0 = p.x();
         w.input().pressDash();
         simulate(w, World.DASH_DURATION);
-        check("dash goes the way the player last faced (left)", p.pos.x < x0 - 100);
-        check("facing is recorded as -1", p.facing == -1);
+        check("dash goes the way the player last faced (left)", p.x() < x0 - 100);
+        check("facing is recorded as -1", p.facing() == -1);
     }
 
     private static void testOneAirDashUntilLanding() {
@@ -750,13 +750,13 @@ public final class CollisionTest {
         w.addBlock(new Block(0, 1000, 2000, 100, Block.Type.SOLID)); // far-below floor
         w.input().pressDash();
         simulate(w, World.DASH_DURATION + World.DASH_COOLDOWN + 0.05);
-        check("first air dash spends the dash", !p.dashReady && !p.dashing());
+        check("first air dash spends the dash", !p.dashReady() && !p.dashing());
         int before = count(w, WorldEvent.Dashed.class);
         w.input().pressDash();
         step(w, 1.0 / 240.0);
         check("no second dash before landing", count(w, WorldEvent.Dashed.class) == before && !p.dashing());
         simulate(w, 2.0); // fall to the floor
-        check("landing refills the dash", p.onGround && p.dashReady);
+        check("landing refills the dash", p.onGround() && p.dashReady());
         w.input().pressDash();
         step(w, 1.0 / 240.0);
         check("can dash again after landing", count(w, WorldEvent.Dashed.class) == before + 1);
@@ -796,7 +796,7 @@ public final class CollisionTest {
         w.addWater(new Water(200, 0, 400, 400)); // dash right into a pool
         w.input().pressDash();
         simulate(w, World.DASH_DURATION + 0.02);
-        check("dashing into water refills the dash", p.inWater && p.dashReady);
+        check("dashing into water refills the dash", p.inWater() && p.dashReady());
     }
 
     // --- slam -------------------------------------------------------------
@@ -804,31 +804,31 @@ public final class CollisionTest {
     private static void testSlamJoltsThenEasesToNormal() {
         Player p = new Player(100, 100, 20);
         World w = airWorld(p);
-        p.vel.y = -500; // rising: the slam cancels it
+        p.setVy(-500); // rising: the slam cancels it
         w.input().pressSlam();
         double dt = 1.0 / 240.0;
         step(w, dt);
-        double v0 = p.vel.y + p.slamBoost;
+        double v0 = p.vy() + p.slamBoost();
         check("slam starts on request", p.slamming() && count(w, WorldEvent.SlamStarted.class) == 1);
         check("slam jolts straight down at ~SLAM_SPEED (v=" + round(v0) + ")",
                 v0 >= World.SLAM_SPEED * 0.95);
-        double prevBoost = p.slamBoost;
+        double prevBoost = p.slamBoost();
         step(w, dt);
         check("the extra speed decays exponentially",
-                Math.abs(p.slamBoost - prevBoost * Math.exp(-dt / World.SLAM_DECAY_TIME)) < 1e-6);
+                Math.abs(p.slamBoost() - prevBoost * Math.exp(-dt / World.SLAM_DECAY_TIME)) < 1e-6);
         while (p.slamming()) step(w, dt);
-        check("slam ends; fall is back to normal gravity (vy=" + round(p.vel.y) + ")",
-                p.vel.y <= World.MAX_FALL_SPEED && p.slamBoost == 0);
+        check("slam ends; fall is back to normal gravity (vy=" + round(p.vy()) + ")",
+                p.vy() <= World.MAX_FALL_SPEED && p.slamBoost() == 0);
     }
 
     /** Highest point (min y) reached after the first slam bounce, in a world with a floor. */
     private static double bounceRise(World w, Player p) {
         double dt = 1.0 / 240.0;
         for (int i = 0; i < 2000 && count(w, WorldEvent.SlamBounced.class) == 0; i++) step(w, dt);
-        double y0 = p.pos.y, top = y0;
+        double y0 = p.y(), top = y0;
         for (int i = 0; i < 480; i++) {
             step(w, dt);
-            top = Math.min(top, p.pos.y);
+            top = Math.min(top, p.y());
         }
         return y0 - top;
     }
@@ -844,7 +844,7 @@ public final class CollisionTest {
         check("bounce rises ~1/3 of a jump (" + round(jumpHeight / 3) + ", got " + round(rise) + ")",
                 Math.abs(rise - jumpHeight / 3) < 4);
         simulate(w, 1.0);
-        check("only one bounce: then it lands and stays", count(w, WorldEvent.SlamBounced.class) == 1 && p.onGround);
+        check("only one bounce: then it lands and stays", count(w, WorldEvent.SlamBounced.class) == 1 && p.onGround());
     }
 
     private static void testSlamNotFromGround() {
@@ -864,7 +864,7 @@ public final class CollisionTest {
         w.input().pressSlam();
         simulate(w, 4.0);
         check("a slam that has worn off by landing doesn't bounce",
-                count(w, WorldEvent.SlamStarted.class) == 1 && count(w, WorldEvent.SlamBounced.class) == 0 && p.onGround);
+                count(w, WorldEvent.SlamStarted.class) == 1 && count(w, WorldEvent.SlamBounced.class) == 0 && p.onGround());
     }
 
     private static void testOneSlamPerAirtime() {
@@ -873,7 +873,7 @@ public final class CollisionTest {
         w.addBlock(new Block(0, 4000, 3000, 100, Block.Type.SOLID));
         w.input().pressSlam();
         simulate(w, 1.5); // slam worn off, cooldown passed, still falling
-        check("still airborne after the slam wears off", !p.onGround && !p.slamming());
+        check("still airborne after the slam wears off", !p.onGround() && !p.slamming());
         w.input().pressSlam();
         step(w, 1.0 / 240.0);
         check("no second slam before landing", count(w, WorldEvent.SlamStarted.class) == 1);
@@ -912,8 +912,8 @@ public final class CollisionTest {
                 && lastBrokenBlock(w) == lid);
         check("no bounce off the smashed block", count(w, WorldEvent.SlamBounced.class) == 0);
         simulate(w, 1.0);
-        check("player plunges through to the floor below (y=" + round(p.pos.y) + ")",
-                p.onGround && Math.abs(p.bottom() - 900) < 1);
+        check("player plunges through to the floor below (y=" + round(p.y()) + ")",
+                p.onGround() && Math.abs(p.bottom() - 900) < 1);
     }
 
     private static void testCrackedBlockHoldsWithoutSlam() {
@@ -921,7 +921,7 @@ public final class CollisionTest {
         World w = new World(p);
         w.addBlock(new Block(0, 500, 300, 40, Block.Type.CRACKED));
         simulate(w, 1.0);
-        check("a cracked block holds a normal landing", p.onGround && blocksBroken(w) == 0
+        check("a cracked block holds a normal landing", p.onGround() && blocksBroken(w) == 0
                 && Math.abs(p.bottom() - 500) < 1);
     }
 
@@ -990,38 +990,38 @@ public final class CollisionTest {
             w.input().move(0);
             w.input().holdUp(false); w.input().holdDown(false);
             switch (phase) {
-                case 0 -> { w.input().move(1); if (p.pos.x >= 545 && p.onGround) { w.input().pressJump(); phase = 1; } }
+                case 0 -> { w.input().move(1); if (p.x() >= 545 && p.onGround()) { w.input().pressJump(); phase = 1; } }
                 case 1 -> { w.input().move(1);
-                            if (dashGap && !dashed && p.vel.y > -60) { w.input().pressDash(); dashed = true; }
-                            if (p.onGround && p.pos.x > 840) phase = 2; }
-                case 2 -> { w.input().move(1); if (p.pos.x >= 1170) phase = 3; }
-                case 3 -> { if (p.onGround && Math.abs(p.vel.x) < 1) { w.input().pressJump(); phase = 4; } }
+                            if (dashGap && !dashed && p.vy() > -60) { w.input().pressDash(); dashed = true; }
+                            if (p.onGround() && p.x() > 840) phase = 2; }
+                case 2 -> { w.input().move(1); if (p.x() >= 1170) phase = 3; }
+                case 3 -> { if (p.onGround() && Math.abs(p.vx()) < 1) { w.input().pressJump(); phase = 4; } }
                 case 4 -> { if (phaseTime > 0.15) { w.input().pressSlam(); phase = 5; } }
-                case 5 -> { if (p.inWater && p.pos.y > 1210) phase = 6; }
-                case 6 -> { if (p.pos.y < 1300) w.input().holdDown(true); else w.input().move(1);
-                            if (p.pos.x > 1380) phase = getPearl ? 20 : 7; }
-                case 7 -> { w.input().move(1); w.input().holdUp(p.pos.y > 1360); if (p.pos.x > 1860) phase = 8; }
-                case 8 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround && p.pos.x > 1900) phase = 9; }
-                case 9 -> { w.input().move(1); if (p.pos.x >= 2010 && p.onGround) { w.input().pressJump(); phase = 10; } }
-                case 10 -> { w.input().move(1); if (p.onGround && p.pos.x > 2140) phase = 11; }
-                case 11 -> { w.input().move(1); if (p.pos.x >= 2225 && p.onGround) { w.input().pressJump(); phase = 12; } }
-                case 12 -> { w.input().move(1); if (p.inWater) phase = 13; }
-                case 13 -> { w.input().move(p.pos.x < 2700 ? 1 : 0); w.input().holdUp(p.pos.y > 900);
-                             if (p.pos.x >= 2690) phase = 14; }
-                case 14 -> { w.input().holdUp(true); if (!p.onWaterfall && p.inWater && p.pos.y < 560) phase = 15; }
-                case 15 -> { w.input().move(1); if (p.pos.x > 2950) phase = 16; }
+                case 5 -> { if (p.inWater() && p.y() > 1210) phase = 6; }
+                case 6 -> { if (p.y() < 1300) w.input().holdDown(true); else w.input().move(1);
+                            if (p.x() > 1380) phase = getPearl ? 20 : 7; }
+                case 7 -> { w.input().move(1); w.input().holdUp(p.y() > 1360); if (p.x() > 1860) phase = 8; }
+                case 8 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() > 1900) phase = 9; }
+                case 9 -> { w.input().move(1); if (p.x() >= 2010 && p.onGround()) { w.input().pressJump(); phase = 10; } }
+                case 10 -> { w.input().move(1); if (p.onGround() && p.x() > 2140) phase = 11; }
+                case 11 -> { w.input().move(1); if (p.x() >= 2225 && p.onGround()) { w.input().pressJump(); phase = 12; } }
+                case 12 -> { w.input().move(1); if (p.inWater()) phase = 13; }
+                case 13 -> { w.input().move(p.x() < 2700 ? 1 : 0); w.input().holdUp(p.y() > 900);
+                             if (p.x() >= 2690) phase = 14; }
+                case 14 -> { w.input().holdUp(true); if (!p.onWaterfall() && p.inWater() && p.y() < 560) phase = 15; }
+                case 15 -> { w.input().move(1); if (p.x() > 2950) phase = 16; }
                 case 16 -> { w.input().move(1); w.input().holdUp(true);
-                             if (!p.inWater && p.pos.y < 300) { phase = 17; dashed = false; } }
+                             if (!p.inWater() && p.y() < 300) { phase = 17; dashed = false; } }
                 case 17 -> { w.input().move(1);
-                             if (dashFinish && !dashed && p.vel.y > -100) { w.input().pressDash(); dashed = true; } }
+                             if (dashFinish && !dashed && p.vy() > -100) { w.input().pressDash(); dashed = true; } }
                 // The pearl: line up over the cracked tile between the urchins, dive, slam.
-                case 20 -> { w.input().move(p.pos.x < 1615 ? 1 : 0); w.input().holdUp(p.pos.y > 1340);
-                             if (p.pos.x >= 1612 && Math.abs(p.vel.x) < 30) phase = 21; }
-                case 21 -> { w.input().move(p.pos.x < 1617 ? 1 : p.pos.x > 1623 ? -1 : 0); w.input().holdDown(true);
-                             if (p.pos.y >= 1380) { if (slam) w.input().pressSlam(); phase = 22; } }
+                case 20 -> { w.input().move(p.x() < 1615 ? 1 : 0); w.input().holdUp(p.y() > 1340);
+                             if (p.x() >= 1612 && Math.abs(p.vx()) < 30) phase = 21; }
+                case 21 -> { w.input().move(p.x() < 1617 ? 1 : p.x() > 1623 ? -1 : 0); w.input().holdDown(true);
+                             if (p.y() >= 1380) { if (slam) w.input().pressSlam(); phase = 22; } }
                 case 22 -> { w.input().holdDown(true); if (w.carryingPearl() || phaseTime > 2) phase = 23; }
                 // Back up out of the pocket, then on along the usual route.
-                case 23 -> { w.input().holdUp(true); if (p.pos.y < 1340) phase = 7; }
+                case 23 -> { w.input().holdUp(true); if (p.y() < 1340) phase = 7; }
                 default -> { }
             }
             if (phase != prev) phaseTime = 0;
@@ -1055,18 +1055,18 @@ public final class CollisionTest {
         for (int i = 0; i < seconds * 60 && !w.isFinished() && !w.isDead(); i++) {
             w.input().move(0);
             w.input().holdUp(false); w.input().holdDown(false);
-            double y = p.pos.y;
-            far = Math.max(far, p.pos.x);
+            double y = p.y();
+            far = Math.max(far, p.x());
             double x = far;
-            if (getPearl && alcove == 0 && far >= 3070 && p.inWater && p.pos.x < 3300) alcove = 1;
+            if (getPearl && alcove == 0 && far >= 3070 && p.inWater() && p.x() < 3300) alcove = 1;
             if (alcove == 1) {
                 w.input().move(1);                                   // past the hole: drift back under it
                 w.input().holdUp(true);
                 if (w.carryingPearl()) alcove = 2;
             } else if (alcove == 2) {
                 w.input().holdDown(true);                              // back down into the backflow
-                if (p.pos.y > 470) alcove = 3;
-            } else if (!p.inWater && x < 1800 && p.pos.y < 760) {
+                if (p.y() > 470) alcove = 3;
+            } else if (!p.inWater() && x < 1800 && p.y() < 760) {
                 w.input().move(1);                                   // walk off into the rapids
             } else if (x < 1800) {
                 // Rapids: drift with the current, changing depth around the baffles.
@@ -1075,9 +1075,9 @@ public final class CollisionTest {
                     w.input().holdUp(y > want);
                     w.input().holdDown(y < want);
                 }
-            } else if (x < 2260 || !p.inWater && x < 3300) {
+            } else if (x < 2260 || !p.inWater() && x < 3300) {
                 w.input().move(1);                                   // geyser, then the ledge
-                w.input().holdUp(p.inWater);
+                w.input().holdUp(p.inWater());
             } else if (x < 3320) {
                 // Backflow: line up with the next gap, then dash upstream.
                 double want = x < 2840 ? 470 : x < 3090 ? 575 : 470;
@@ -1101,13 +1101,13 @@ public final class CollisionTest {
     private static void testLevel2IsBeatable() {
         World w = playLevel2(true, 60);
         check("scripted route completes level 2 (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.isFinished());
+                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
     }
 
     private static void testLevel2BackflowNeedsDash() {
         World w = playLevel2(false, 60);
         check("level 2's backflow can't be swum without dashing (at "
-                + round(w.player.pos.x) + ")", !w.isFinished() && !w.isDead() && w.player.pos.x < 2600);
+                + round(w.player.x()) + ")", !w.isFinished() && !w.isDead() && w.player.x() < 2600);
     }
 
     private static void testCurrentCarriesSwimmer() {
@@ -1117,15 +1117,15 @@ public final class CollisionTest {
         World w = new World(p);
         w.addWater(new Water(-5000, 0, 10000, 2000, 200, 0));
         simulate(w, 1.0);
-        check("idle swimmer drifts with the current (vx=" + round(p.vel.x) + ")",
-                Math.abs(p.vel.x - 200) < 1);
+        check("idle swimmer drifts with the current (vx=" + round(p.vx()) + ")",
+                Math.abs(p.vx() - 200) < 1);
 
         Player q = new Player(500, 500, 20);
         World v = new World(q);
         v.addWater(new Water(-5000, 0, 10000, 2000, -(World.WATER_SPEED + 100), 0));
-        double x0 = q.pos.x;
+        double x0 = q.x();
         for (double t = 0; t < 1.0; t += 1 / 240.0) { v.input().move(1); step(v, 1 / 240.0); }
-        check("swimming into a too-strong current is pushed back", q.pos.x < x0);
+        check("swimming into a too-strong current is pushed back", q.x() < x0);
     }
 
     /** Level 2's geyser current (the pool that flows up), from its level file. */
@@ -1149,7 +1149,7 @@ public final class CollisionTest {
         for (int i = 0; i < 240 * 3; i++) {
             w.input().holdUp(true);
             step(w, 1 / 240.0);
-            if (!p.inWater) peakUp = Math.min(peakUp, p.vel.y);
+            if (!p.inWater()) peakUp = Math.min(peakUp, p.vy());
         }
         check("geyser exit outpaces the surface burst (up=" + round(-peakUp) + ")",
                 -peakUp > World.WATER_EXIT_JUMP_SPEED + 100);
@@ -1158,7 +1158,7 @@ public final class CollisionTest {
     private static void testLevel3IsBeatable() {
         World w = playLevel3(true, true);
         check("scripted route completes level 3 (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.isFinished());
+                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
         check("the route smashed the cracked lid", blocksBroken(w) == 1);
     }
 
@@ -1184,14 +1184,14 @@ public final class CollisionTest {
             in.move(0);
             in.holdUp(false);
             in.holdDown(false);
-            far = Math.max(far, p.pos.x);
-            double x = p.pos.x, y = p.pos.y;
+            far = Math.max(far, p.x());
+            double x = p.x(), y = p.y();
             boolean switchForms = count(w, WorldEvent.FormSwitched.class) < switches;
             if (phase == 0) {
                 // Spawn: become the fireball, walk onto the middle of the lid.
-                if (switchForms && p.form == Player.Form.WATER) in.pressForm();
+                if (switchForms && p.form() == Player.Form.WATER) in.pressForm();
                 if (x < 676) in.move(1);
-                else if (p.onGround && Math.abs(p.vel.x) < 1) { in.pressJump(); phase = 1; timer = 0; }
+                else if (p.onGround() && Math.abs(p.vx()) < 1) { in.pressJump(); phase = 1; timer = 0; }
             } else if (phase == 1) {
                 // Jump, then slam through the lid.
                 if (++timer == 12) in.pressSlam();
@@ -1209,42 +1209,42 @@ public final class CollisionTest {
                 if (x > 1820) phase = 3;
             } else if (phase == 3) {
                 // Geyser: ride it up, then drift onto ledge D.
-                in.holdUp(p.inWater);
-                if (!p.inWater && y < 420) in.move(1);
-                if (p.onGround && x > 1960 && y < 440) phase = 4;
+                in.holdUp(p.inWater());
+                if (!p.inWater() && y < 420) in.move(1);
+                if (p.onGround() && x > 1960 && y < 440) phase = 4;
             } else if (phase == 4) {
                 // Ledge D: become the water ball, leap into the curtain, cross it.
-                if (switchForms && p.form == Player.Form.FIRE) in.pressForm();
+                if (switchForms && p.form() == Player.Form.FIRE) in.pressForm();
                 in.move(1);
-                if (p.onGround && x > 2300) in.pressJump();
-                if (p.onGround && x > 2540) phase = 5;
+                if (p.onGround() && x > 2300) in.pressJump();
+                if (p.onGround() && x > 2540) phase = 5;
             } else if (phase == 5) {
                 // Ledge E: back to the fireball, into the last pool.
-                if (switchForms && p.form == Player.Form.WATER && p.onGround) in.pressForm();
+                if (switchForms && p.form() == Player.Form.WATER && p.onGround()) in.pressForm();
                 in.move(1);
-                if (p.inWater) phase = getPearl ? 6 : 9;
+                if (p.inWater()) phase = getPearl ? 6 : 9;
             } else if (phase == 6) {
                 // Pearl: dive to the cracked tile, rise a little and slam.
                 in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
                 in.holdDown(true);
-                if (p.onGround && Math.abs(x - 3090) < 10) { phase = 7; timer = 0; }
+                if (p.onGround() && Math.abs(x - 3090) < 10) { phase = 7; timer = 0; }
             } else if (phase == 7) {
                 in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
                 if (++timer < 10) in.holdUp(true);
                 else if (timer == 10) in.pressSlam();
-                if (y > 820 && !p.inWater) phase = 8; // fell out through the tile
+                if (y > 820 && !p.inWater()) phase = 8; // fell out through the tile
             } else if (phase == 8) {
                 // Water ball for the pocket; out of it, fireball for the lava.
                 in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
                 if (switchForms) {
-                    boolean overPocket = y > 820 && !p.inWater;
-                    if (overPocket && p.form == Player.Form.FIRE && !w.carryingPearl()) in.pressForm();
-                    if (overPocket && p.form == Player.Form.WATER && w.carryingPearl()
-                            && p.vel.y < 0 && y < 915) in.pressForm();
+                    boolean overPocket = y > 820 && !p.inWater();
+                    if (overPocket && p.form() == Player.Form.FIRE && !w.carryingPearl()) in.pressForm();
+                    if (overPocket && p.form() == Player.Form.WATER && w.carryingPearl()
+                            && p.vy() < 0 && y < 915) in.pressForm();
                 }
                 in.holdUp(w.carryingPearl());
                 if (!w.carryingPearl()) in.holdDown(true);
-                if (w.carryingPearl() && p.form == Player.Form.FIRE && p.inWater && y < 800) phase = 9;
+                if (w.carryingPearl() && p.form() == Player.Form.FIRE && p.inWater() && y < 800) phase = 9;
             } else {
                 // Swim for the far wall near the surface and burst out to the flag.
                 in.move(1);
@@ -1259,7 +1259,7 @@ public final class CollisionTest {
     private static void testLevel5IsBeatable() {
         World w = playLevel5(3, true, false);
         check("scripted route completes level 5 (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.isFinished());
+                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
         check("the level 5 route smashed the lid", blocksBroken(w) == 1);
         check("the level 5 route switched forms 3 times (" + count(w, WorldEvent.FormSwitched.class) + ")",
                 count(w, WorldEvent.FormSwitched.class) == 3);
@@ -1268,23 +1268,23 @@ public final class CollisionTest {
     private static void testLevel5NeedsEveryMechanic() {
         World noForms = playLevel5(0, true, false);
         check("level 5's lid drops the water ball into lava", noForms.isDead()
-                && noForms.deathCause() == World.DeathCause.BOILED && noForms.player.pos.x < 800);
+                && noForms.deathCause() == World.DeathCause.BOILED && noForms.player.x() < 800);
         World fireCurtain = playLevel5(1, true, false);
-        check("level 5's waterfall curtain douses the fireball (at " + round(fireCurtain.player.pos.x) + ")",
+        check("level 5's waterfall curtain douses the fireball (at " + round(fireCurtain.player.x()) + ")",
                 fireCurtain.isDead() && fireCurtain.deathCause() == World.DeathCause.DOUSED
-                        && fireCurtain.player.pos.x > 2300 && fireCurtain.player.pos.x < 2560);
+                        && fireCurtain.player.x() > 2300 && fireCurtain.player.x() < 2560);
         World waterLast = playLevel5(2, true, false);
         check("level 5's last pool boils the water ball", waterLast.isDead()
-                && waterLast.deathCause() == World.DeathCause.BOILED && waterLast.player.pos.x > 2880);
+                && waterLast.deathCause() == World.DeathCause.BOILED && waterLast.player.x() > 2880);
         World noDash = playLevel5(3, false, false);
         check("level 5's lava backflow can't be swum without dashing (at "
-                + round(noDash.player.pos.x) + ")", !noDash.isFinished() && noDash.player.pos.x < 1100);
+                + round(noDash.player.x()) + ")", !noDash.isFinished() && noDash.player.x() < 1100);
     }
 
     private static void testLevel5PearlRoute() {
         World w = playLevel5(5, true, true);
         check("level 5's pearl route reaches the flag with the pearl (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")",
+                + round(w.player.x()) + "," + round(w.player.y()) + ")",
                 w.isFinished() && w.carryingPearl());
         check("the pearl route smashed both cracked slabs", blocksBroken(w) == 2);
         check("the pearl route switched forms 5 times (" + count(w, WorldEvent.FormSwitched.class) + ")",
@@ -1292,11 +1292,11 @@ public final class CollisionTest {
         World noFallSwitch = playLevel5(3, true, true);
         check("level 5's pocket douses a fireball that doesn't switch on the way down",
                 noFallSwitch.isDead() && noFallSwitch.deathCause() == World.DeathCause.DOUSED
-                        && noFallSwitch.player.pos.y > 900);
+                        && noFallSwitch.player.y() > 900);
         World noRiseSwitch = playLevel5(4, true, true);
         check("level 5's pool boils a water ball that doesn't switch on the way up",
                 noRiseSwitch.isDead() && noRiseSwitch.deathCause() == World.DeathCause.BOILED
-                        && noRiseSwitch.player.pos.y > 780);
+                        && noRiseSwitch.player.y() > 780);
         check("level 5's main route doesn't pick up the pearl",
                 count(playLevel5(3, true, false), WorldEvent.PearlCollected.class) == 0);
     }
@@ -1321,7 +1321,7 @@ public final class CollisionTest {
 
     private static void testFireFormDrownsInWater() {
         Player p = new Player(450, 200, 20);                            // centred over the water
-        p.form = Player.Form.FIRE;
+        p.setForm(Player.Form.FIRE);
         World w = liquidWorld(p);
         simulate(w, 0.05);
         check("the fireball dies in water", w.isDead());
@@ -1329,11 +1329,11 @@ public final class CollisionTest {
 
     private static void testFireFormSwimsInLava() {
         Player p = new Player(50, 200, 20);
-        p.form = Player.Form.FIRE;
+        p.setForm(Player.Form.FIRE);
         World w = liquidWorld(p);
         simulate(w, 1.0);
         check("the fireball survives lava", !w.isDead());
-        check("the fireball swims in lava", p.inWater);
+        check("the fireball swims in lava", p.inWater());
         check("the fireball swims at water speed", w.activeMoveSpeed() == World.WATER_SPEED);
     }
 
@@ -1343,15 +1343,15 @@ public final class CollisionTest {
         w.addBlock(new Block(-100, 300, 1000, 60, Block.Type.SOLID));   // dry floor only
         w.input().pressForm();
         step(w, 1.0 / 240.0);
-        check("E switches the water ball to fire", p.form == Player.Form.FIRE && count(w, WorldEvent.FormSwitched.class) == 1);
+        check("E switches the water ball to fire", p.form() == Player.Form.FIRE && count(w, WorldEvent.FormSwitched.class) == 1);
         w.input().pressForm();
         step(w, 1.0 / 240.0);
-        check("E switches back to water", p.form == Player.Form.WATER && count(w, WorldEvent.FormSwitched.class) == 2);
+        check("E switches back to water", p.form() == Player.Form.WATER && count(w, WorldEvent.FormSwitched.class) == 2);
     }
 
     private static void testFormSwitchInLiquidIsFatal() {
         Player q = new Player(50, 200, 20);
-        q.form = Player.Form.FIRE;
+        q.setForm(Player.Form.FIRE);
         World v = liquidWorld(q);
         simulate(v, 0.05);
         check("the fireball is safe in lava before switching", !v.isDead());
@@ -1363,13 +1363,13 @@ public final class CollisionTest {
     private static void testRespawnResetsForm() {
         Player p = new Player(500, 200, 20);
         World w = liquidWorld(p);
-        p.form = Player.Form.FIRE;
+        p.setForm(Player.Form.FIRE);
         w.addHazard(new Hazard(0, 900, 2000, 200));
-        p.pos.y = 950;
+        p.setY(950);
         simulate(w, 0.05);
         check("fell into the hazard", w.isDead());
         simulate(w, World.DEATH_DURATION + 0.2);
-        check("respawn starts as the water ball", !w.isDead() && p.form == Player.Form.WATER);
+        check("respawn starts as the water ball", !w.isDead() && p.form() == Player.Form.WATER);
     }
 
     // --- levels -----------------------------------------------------------
@@ -1402,29 +1402,29 @@ public final class CollisionTest {
             w.input().holdUp(false); w.input().holdDown(false);
             boolean wantForm = false;
             switch (phase) {
-                case 0 -> { wantForm = switchForms; w.input().move(1); if (p.pos.x >= 620) phase = 1; }
-                case 1 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround && p.pos.x >= 1090) phase = 2; }
+                case 0 -> { wantForm = switchForms; w.input().move(1); if (p.x() >= 620) phase = 1; }
+                case 1 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 1090) phase = 2; }
                 case 2 -> { wantForm = switchForms; w.input().move(1);
-                            if (p.pos.x >= 1395) phase = getPearl && !w.carryingPearl() ? 30 : 3; }
-                case 3 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround && p.pos.x >= 1890) phase = 4; }
-                case 4 -> { wantForm = switchForms; w.input().move(1); if (p.pos.x >= 2235) phase = 5; }
-                case 5 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround && p.pos.x >= 2730) phase = 6; }
-                case 6 -> { w.input().move(1); if (p.pos.x >= 2990 && p.onGround) { w.input().pressJump(); phase = 7; } }
-                case 7 -> { w.input().move(1); if (p.onGround && p.pos.x > 3130) phase = 8; }
+                            if (p.x() >= 1395) phase = getPearl && !w.carryingPearl() ? 30 : 3; }
+                case 3 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 1890) phase = 4; }
+                case 4 -> { wantForm = switchForms; w.input().move(1); if (p.x() >= 2235) phase = 5; }
+                case 5 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 2730) phase = 6; }
+                case 6 -> { w.input().move(1); if (p.x() >= 2990 && p.onGround()) { w.input().pressJump(); phase = 7; } }
+                case 7 -> { w.input().move(1); if (p.onGround() && p.x() > 3130) phase = 8; }
                 case 8 -> { w.input().move(1); }
                 // The pearl: dive in pit B and burst straight up beside the basin...
-                case 30 -> { w.input().holdDown(true); w.input().move(p.pos.x < 1425 ? 1 : p.pos.x > 1435 ? -1 : 0);
-                             if (p.pos.y > 1150) phase = 31; }
-                case 31 -> { w.input().holdUp(true); w.input().move(p.pos.x < 1425 ? 1 : p.pos.x > 1435 ? -1 : 0);
-                             if (!p.inWater && p.pos.y < 1000) phase = 32; }
+                case 30 -> { w.input().holdDown(true); w.input().move(p.x() < 1425 ? 1 : p.x() > 1435 ? -1 : 0);
+                             if (p.y() > 1150) phase = 31; }
+                case 31 -> { w.input().holdUp(true); w.input().move(p.x() < 1425 ? 1 : p.x() > 1435 ? -1 : 0);
+                             if (!p.inWater() && p.y() < 1000) phase = 32; }
                 // ...drift left over the rim and become the fireball in mid-air...
                 case 32 -> { w.input().move(-1);
                              wantForm = midAirSwitch && p.left() < 1400 && p.bottom() < L4_BASIN_RIM;
-                             if (p.form == Player.Form.FIRE || p.inWater) phase = 33; }
+                             if (p.form() == Player.Form.FIRE || p.inWater()) phase = 33; }
                 case 33 -> { w.input().move(-1); if (w.carryingPearl()) phase = 34; }
                 // ...then burst out over the tall left wall onto ledge B, and carry on.
-                case 34 -> { w.input().holdUp(p.inWater); w.input().move(p.bottom() < 760 || !p.inWater ? -1 : 0);
-                             if (p.onGround) phase = 2; }
+                case 34 -> { w.input().holdUp(p.inWater()); w.input().move(p.bottom() < 760 || !p.inWater() ? -1 : 0);
+                             if (p.onGround()) phase = 2; }
                 default -> { }
             }
             // Press E once per pit, at the moment the phase asks for it.
@@ -1443,7 +1443,7 @@ public final class CollisionTest {
     private static void testLevel4IsBeatable() {
         World w = playLevel4(true);
         check("scripted route completes level 4 (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.isFinished());
+                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
         check("the route toggled the form three times", count(w, WorldEvent.FormSwitched.class) == 3);
     }
 
@@ -1484,7 +1484,7 @@ public final class CollisionTest {
         simulate(w, 1.0); // settle on the ledge
         w.input().move(1);
         double dt = 1 / 60.0;
-        while (p.onGround) step(w, dt); // walk until the first airborne step
+        while (p.onGround()) step(w, dt); // walk until the first airborne step
         return w;
     }
 
@@ -1496,7 +1496,7 @@ public final class CollisionTest {
         w.input().pressJump();
         step(w, 1 / 60.0);
         check("a jump just after walking off a ledge still fires (coyote time)",
-                count(w, WorldEvent.Jumped.class) == jumps + 1 && p.vel.y < -World.JUMP_SPEED * 0.9);
+                count(w, WorldEvent.Jumped.class) == jumps + 1 && p.vy() < -World.JUMP_SPEED * 0.9);
     }
 
     private static void testNoCoyoteJumpLongAfterLedge() {
@@ -1506,7 +1506,7 @@ public final class CollisionTest {
         int jumps = count(w, WorldEvent.Jumped.class);
         w.input().pressJump();
         step(w, 1 / 60.0);
-        check("no jump once coyote time has run out", count(w, WorldEvent.Jumped.class) == jumps && p.vel.y > 0);
+        check("no jump once coyote time has run out", count(w, WorldEvent.Jumped.class) == jumps && p.vy() > 0);
     }
 
     private static void testNoDoubleJumpFromCoyote() {
@@ -1529,7 +1529,7 @@ public final class CollisionTest {
         w.addBlock(new Block(0, 500, 400, 100, Block.Type.SOLID));
         double dt = 1 / 60.0;
         // Fall until a few steps above the floor, then press (and release) jump once.
-        while (p.bottom() + p.vel.y * dt * 3 < 500) step(w, dt);
+        while (p.bottom() + p.vy() * dt * 3 < 500) step(w, dt);
         int jumps = count(w, WorldEvent.Jumped.class);
         w.input().pressJump();
         simulate(w, World.JUMP_BUFFER);
@@ -1543,7 +1543,7 @@ public final class CollisionTest {
         step(w, 1 / 60.0);
         w.input().pressJump(); // pressed long before landing
         simulate(w, 2.0);
-        check("a jump pressed well before landing is dropped", count(w, WorldEvent.Jumped.class) == 0 && p.onGround);
+        check("a jump pressed well before landing is dropped", count(w, WorldEvent.Jumped.class) == 0 && p.onGround());
     }
 
     private static void testFormSwitchUnsafeOnlyInOwnLiquid() {
@@ -1552,8 +1552,8 @@ public final class CollisionTest {
         w.addWater(new Water(0, 0, 200, 200));
         w.addBlock(new Block(0, 400, 600, 100, Block.Type.SOLID));
         check("in water, switching the water ball to fire is flagged unsafe", w.formSwitchUnsafe());
-        p.pos.x = 400;
-        p.pos.y = 300;
+        p.setX(400);
+        p.setY(300);
         check("on dry ground, switching is safe", !w.formSwitchUnsafe());
     }
 
@@ -1632,7 +1632,7 @@ public final class CollisionTest {
         w.addHazard(new Hazard(500, 0, 100, 400));
         simulate(w, 0.5);
         check("pearl picked up at the spawn", w.carryingPearl());
-        p.pos.x = 550; // into the hazard
+        p.setX(550); // into the hazard
         simulate(w, 0.1);
         check("dying...", w.isDead());
         simulate(w, World.DEATH_DURATION + 0.1);
@@ -1681,26 +1681,26 @@ public final class CollisionTest {
         for (int i = 0; i < 60 * 90 && !w.isFinished() && !w.isDead(); i++) {
             w.input().move(0);
             w.input().holdUp(false); w.input().holdDown(false);
-            double x = p.pos.x, y = p.pos.y;
+            double x = p.x(), y = p.y();
             switch (phase) {
                 // Square 1: up off the bar, over to its right edge, burst out toward square 2.
                 case 0 -> { w.input().holdUp(y > 1000); w.input().move(x < 740 ? 1 : 0); if (x >= 740) phase = 1; }
-                case 1 -> { w.input().holdUp(true); w.input().move(y < 930 ? 1 : 0); if (!p.inWater) phase = 2; }
-                case 2 -> { w.input().move(1); if (p.inWater) phase = 3; }
+                case 1 -> { w.input().holdUp(true); w.input().move(y < 930 ? 1 : 0); if (!p.inWater()) phase = 2; }
+                case 2 -> { w.input().move(1); if (p.inWater()) phase = 3; }
                 // Square 2: to the waterfall at its right end, and climb into square 3.
-                case 3 -> { w.input().move(x < 1390 ? 1 : 0); w.input().holdUp(y > 1000); if (p.onWaterfall) phase = 4; }
+                case 3 -> { w.input().move(x < 1390 ? 1 : 0); w.input().holdUp(y > 1000); if (p.onWaterfall()) phase = 4; }
                 case 4 -> { w.input().holdUp(true);
-                            if (!p.onWaterfall && p.inWater) phase = getPearl && tries == 0 ? 10 : 5; }
+                            if (!p.onWaterfall() && p.inWater()) phase = getPearl && tries == 0 ? 10 : 5; }
                 // Square 3: swim right staying high, then burst out to the flag.
-                case 5 -> { w.input().move(1); w.input().holdUp(y > 520 || x > 1940); if (!p.inWater && x > 1960) phase = 6; }
+                case 5 -> { w.input().move(1); w.input().holdUp(y > 520 || x > 1940); if (!p.inWater() && x > 1960) phase = 6; }
                 case 6 -> { w.input().move(1); }
                 // The pearl: burst out drifting left, dash near the top of the rise...
                 case 10 -> { tries = 1; w.input().holdUp(true); w.input().move(y < 470 ? -1 : 0);
-                             if (!p.inWater) { phase = 11; dashed = false; } }
+                             if (!p.inWater()) { phase = 11; dashed = false; } }
                 // ...then steer back over square 2 and go round again.
-                case 11 -> { w.input().move(dashed && !p.dashing() || !dash && p.vel.y > 0 ? 1 : -1);
-                             if (dash && !dashed && p.vel.y > -80) { w.input().pressDash(); dashed = true; }
-                             if (p.inWater) phase = x < 860 ? 0 : 3; }
+                case 11 -> { w.input().move(dashed && !p.dashing() || !dash && p.vy() > 0 ? 1 : -1);
+                             if (dash && !dashed && p.vy() > -80) { w.input().pressDash(); dashed = true; }
+                             if (p.inWater()) phase = x < 860 ? 0 : 3; }
                 default -> { }
             }
             step(w, dt);
@@ -1712,7 +1712,7 @@ public final class CollisionTest {
     private static void testLevel1IsBeatable() {
         World w = playLevel1(false, true);
         check("scripted route completes level 1 (dead=" + w.isDead() + ", at "
-                + round(w.player.pos.x) + "," + round(w.player.pos.y) + ")", w.isFinished());
+                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
     }
 
     private static void testLevel1PearlNeedsADash() {
@@ -1756,16 +1756,16 @@ public final class CollisionTest {
             for (int dir : new int[] {-1, 1}) {
                 World w = Level.build(3);
                 Player p = w.player;
-                p.form = Player.Form.FIRE;
-                p.pos.x = x;
-                p.pos.y = 980;
+                p.setForm(Player.Form.FIRE);
+                p.setX(x);
+                p.setY(980);
                 step(w, dt);
                 w.input().pressJump();
                 for (int i = 0; i < 90 && !w.isDead(); i++) {
                     w.input().move(dir);
                     step(w, dt);
                 }
-                reached |= w.carryingPearl() || p.inWater && p.pos.y < 940; // in the basin, not pit A
+                reached |= w.carryingPearl() || p.inWater() && p.y() < 940; // in the basin, not pit A
             }
         }
         check("level 4: no fireball jump from ledge B reaches the lava basin", !reached);
@@ -1792,7 +1792,7 @@ public final class CollisionTest {
         step(w, dt);
         check("a press is consumed: the next step jumps no more", count(w, WorldEvent.Jumped.class) == 1);
 
-        p.pos.y = 1100;
+        p.setY(1100);
         step(w, dt);
         WorldEvent.Died died = last(w, WorldEvent.Died.class);
         check("a death reports its cause", died != null && died.cause() == World.DeathCause.PIT);

@@ -76,7 +76,7 @@ final class GameAudio {
 
         // Waterfall: a spray as you catch hold, and its rush while you cling.
         Player p = w.player;
-        boolean clinging = p.onWaterfall && !w.isDead() && !w.isFinished();
+        boolean clinging = p.onWaterfall() && !w.isDead() && !w.isFinished();
         if (clinging && !wasClinging) {
             audio.play(Sfx.WATERFALL_GRAB);
         }

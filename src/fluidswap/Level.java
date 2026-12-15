@@ -2,11 +2,17 @@ package fluidswap;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystem;
+import java.nio.file.FileSystemAlreadyExistsException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * The game's levels, read from plain-text files {@code levels/level1.txt},
@@ -22,7 +28,9 @@ import java.util.List;
  *
  * <p>The folder is the {@code fluidswap.levels} system property if set;
  * otherwise the first of {@code ./levels} or {@code levels} next to the
- * compiled classes' folder that holds a {@code level1.txt}.
+ * compiled classes' folder (or next to the JAR) that holds a
+ * {@code level1.txt}; otherwise the levels bundled inside the JAR. So a
+ * {@code levels} folder beside the JAR overrides the bundled ones.
  */
 public final class Level {
 
@@ -39,21 +47,21 @@ public final class Level {
     // foot this far above the region's bottom.)
     public static final double FINISH_SINK = 10;
 
-    private static final File DIR = findLevelDir();
+    private static final Path DIR = findLevelDir();
 
     /** Number of levels in the game (0 if no level files were found). */
     public static final int COUNT = countLevels();
 
     private static final String[] NAMES = readNames();
 
-    /** The folder the levels are read from (it may not exist). */
-    public static File dir() {
+    /** The folder the levels are read from (it may not exist, or be inside the JAR). */
+    public static Path dir() {
         return DIR;
     }
 
     /** The file level {@code n} (0-based) is read from. */
     public static Path file(int n) {
-        return new File(DIR, "level" + (n + 1) + ".txt").toPath();
+        return DIR.resolve("level" + (n + 1) + ".txt");
     }
 
     /** Display name of level {@code n} (0-based), as its file last said. */
@@ -87,9 +95,9 @@ public final class Level {
         return loaded;
     }
 
-    private static File findLevelDir() {
+    private static Path findLevelDir() {
         String prop = System.getProperty("fluidswap.levels");
-        if (prop != null) return new File(prop); // asked for by name: no fallback
+        if (prop != null) return Path.of(prop); // asked for by name: no fallback
         List<File> candidates = new ArrayList<>();
         candidates.add(new File("levels"));
         try {
@@ -100,14 +108,34 @@ public final class Level {
             // no code location (unusual class loader): the other candidates stand
         }
         for (File f : candidates) {
-            if (new File(f, "level1.txt").isFile()) return f;
+            if (new File(f, "level1.txt").isFile()) return f.toPath();
         }
-        return candidates.get(0);
+        Path bundled = bundledLevels();
+        return bundled != null ? bundled : candidates.get(0).toPath();
+    }
+
+    /** The {@code levels} folder on the class path (inside the JAR), or null. */
+    private static Path bundledLevels() {
+        URL url = Level.class.getResource("/levels/level1.txt");
+        if (url == null) return null;
+        try {
+            URI uri = url.toURI();
+            if (!"jar".equals(uri.getScheme())) return Path.of(uri).getParent();
+            FileSystem jar;
+            try {
+                jar = FileSystems.newFileSystem(uri, Map.of());
+            } catch (FileSystemAlreadyExistsException e) {
+                jar = FileSystems.getFileSystem(uri);
+            }
+            return jar.getPath("/levels");
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static int countLevels() {
         int n = 0;
-        while (new File(DIR, "level" + (n + 1) + ".txt").isFile()) n++;
+        while (Files.isRegularFile(file(n))) n++;
         return n;
     }
 

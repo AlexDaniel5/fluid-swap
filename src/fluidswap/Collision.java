@@ -46,14 +46,14 @@ public final class Collision {
 
         if (overlapX < overlapY) {
             // Resolve horizontally, toward whichever side the player center is on.
-            if (p.pos.x < b.centerX()) {
+            if (p.x() < b.centerX()) {
                 return new Hit(true, -overlapX, 0, -1, 0); // push left
             } else {
                 return new Hit(true, overlapX, 0, 1, 0);   // push right
             }
         } else {
             // Resolve vertically.
-            if (p.pos.y < b.centerY()) {
+            if (p.y() < b.centerY()) {
                 return new Hit(true, 0, -overlapY, 0, -1); // push up (landing on top)
             } else {
                 return new Hit(true, 0, overlapY, 0, 1);   // push down (hit ceiling)

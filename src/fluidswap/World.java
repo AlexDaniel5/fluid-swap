@@ -85,7 +85,7 @@ public final class World {
     // of the player's radius per substep) so even a long frame can't skip
     // through thin terrain.
     public static final double MAX_FALL_SPEED = 1200.0;    // px / s
-    public static final double MAX_SUBSTEP_FRACTION = 0.5; // of player.radius
+    public static final double MAX_SUBSTEP_FRACTION = 0.5; // of player.radius()
 
     // Dash (F): a short, fixed-length horizontal burst in the facing direction.
     // Gravity and input are ignored for its duration, so it is a dead-straight
@@ -219,8 +219,8 @@ public final class World {
 
     public World(Player player) {
         this.player = player;
-        this.spawnX = player.pos.x;
-        this.spawnY = player.pos.y;
+        this.spawnX = player.x();
+        this.spawnY = player.y();
     }
 
     public double spawnX() { return spawnX; }
@@ -293,10 +293,10 @@ public final class World {
      * by it, so it uses the normal water/land/air value.
      */
     public double activeMoveSpeed() {
-        if (player.inWater) {
+        if (player.inWater()) {
             return WATER_SPEED;
         }
-        return player.onGround ? LAND_SPEED : AIR_SPEED;
+        return player.onGround() ? LAND_SPEED : AIR_SPEED;
     }
 
     /** Advance the simulation by {@code dt} seconds. */
@@ -308,13 +308,13 @@ public final class World {
             finishElapsed += dt;
             input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
-            player.dashTime = 0;
-            player.slamBoost = 0;
-            player.vel.x = player.vel.y = 0;
-            player.pos.x = finishAnchorX;
-            player.pos.y = finishAnchorY;
-            player.inWater = overlapsOwnLiquid();
-            player.onWaterfall = false;
+            player.setDashTime(0);
+            player.setSlamBoost(0);
+            player.setVel(0, 0);
+            player.setX(finishAnchorX);
+            player.setY(finishAnchorY);
+            player.setInWater(overlapsOwnLiquid());
+            player.setOnWaterfall(false);
             return;
         }
 
@@ -326,11 +326,11 @@ public final class World {
             deathElapsed += dt;
             input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
-            player.dashTime = 0;
-            player.slamBoost = 0;
-            player.vel.x = player.vel.y = 0;
-            player.pos.x = deathX;
-            player.pos.y = deathY;
+            player.setDashTime(0);
+            player.setSlamBoost(0);
+            player.setVel(0, 0);
+            player.setX(deathX);
+            player.setY(deathY);
             if (deathCause != DeathCause.URCHIN && deathElapsed >= DEATH_DURATION) {
                 respawn();
                 events.add(new WorldEvent.Respawned());
@@ -346,14 +346,14 @@ public final class World {
         // E toggles the form. It is applied before the medium is read, so the
         // new form swims (or drowns) from this very step on.
         if (input.form) {
-            player.form = player.form == Player.Form.WATER ? Player.Form.FIRE : Player.Form.WATER;
-            events.add(new WorldEvent.FormSwitched(player.form));
+            player.setForm(player.form() == Player.Form.WATER ? Player.Form.FIRE : Player.Form.WATER);
+            events.add(new WorldEvent.FormSwitched(player.form()));
         }
         input.form = false;
 
         // Determine medium from current position (own liquid + previous grounded state).
-        player.inWater = overlapsOwnLiquid();
-        player.onWaterfall = inOwnWaterfall();
+        player.setInWater(overlapsOwnLiquid());
+        player.setOnWaterfall(inOwnWaterfall());
         Water startWater = deepestWater();
         boolean enteredStepInWater = startWater != null;
 
@@ -361,7 +361,7 @@ public final class World {
         // idle drift) is measured relative to the moving water. Only the pool
         // the player is mostly in counts, and only while actually swimming.
         double flowX = 0, flowY = 0;
-        if (startWater != null && player.inWater && !player.onWaterfall) {
+        if (startWater != null && player.inWater() && !player.onWaterfall()) {
             flowX = startWater.flowX;
             flowY = startWater.flowY;
         }
@@ -370,28 +370,28 @@ public final class World {
         updateSlam(dt);
         if (!player.dashing()) {
             // Ease horizontal velocity toward the intended speed for this medium.
-            player.vel.x = steerHorizontal(player.vel.x, input.moveDir * activeMoveSpeed() + flowX, dt);
+            player.setVx(steerHorizontal(player.vx(), input.moveDir * activeMoveSpeed() + flowX, dt));
         }
 
         Player.Medium medium = player.medium();
-        boolean wasGrounded = player.onGround;
+        boolean wasGrounded = player.onGround();
         if (player.dashing()) {
             // Mid-dash: a straight horizontal line. Gravity, swimming and
             // climbing are all suspended, and jump input is ignored.
-            player.vel.x = player.facing * DASH_SPEED;
-            player.vel.y = 0;
-            player.onGround = false;
+            player.setVx(player.facing() * DASH_SPEED);
+            player.setVy(0);
+            player.setOnGround(false);
         } else if (medium == Player.Medium.WATERFALL) {
             // Cling to the rushing water: climb slowly up/down, or slip gently.
             // Gravity is ignored while clinging.
             if (input.up && !input.down) {
-                player.vel.y = -CLIMB_SPEED;
+                player.setVy(-CLIMB_SPEED);
             } else if (input.down && !input.up) {
-                player.vel.y = CLIMB_SPEED;
+                player.setVy(CLIMB_SPEED);
             } else {
-                player.vel.y = WATERFALL_SLIP;
+                player.setVy(WATERFALL_SLIP);
             }
-            player.onGround = false;
+            player.setOnGround(false);
             jumpBuffer = coyoteTimer = 0;
         } else if (medium == Player.Medium.WATER) {
             // Swimming. Holding up/down eases the vertical velocity toward a
@@ -401,67 +401,67 @@ public final class World {
             // gently under reduced, damped gravity.
             // A vertical current offsets all of it (drag pulls toward the flow).
             if (input.up && !input.down) {
-                player.vel.y = approach(player.vel.y, -WATER_SWIM_UP_SPEED + flowY, WATER_SWIM_ACCEL * dt);
+                player.setVy(approach(player.vy(), -WATER_SWIM_UP_SPEED + flowY, WATER_SWIM_ACCEL * dt));
             } else if (input.down && !input.up) {
-                player.vel.y = approach(player.vel.y, WATER_SWIM_DOWN_SPEED + flowY, WATER_SWIM_ACCEL * dt);
+                player.setVy(approach(player.vy(), WATER_SWIM_DOWN_SPEED + flowY, WATER_SWIM_ACCEL * dt));
             } else {
-                player.vel.y += GRAVITY * WATER_GRAVITY_SCALE * dt;
-                player.vel.y += (flowY - player.vel.y) * Math.min(1.0, WATER_DRAG * dt);
+                player.setVy(player.vy() + (GRAVITY * WATER_GRAVITY_SCALE * dt));
+                player.setVy(player.vy() + ((flowY - player.vy()) * Math.min(1.0, WATER_DRAG * dt)));
             }
             jumpBuffer = coyoteTimer = 0; // the surface burst is how you leave water
         } else {
             // On land/air: a jump is a single impulse off the ground, or off
             // the ledge just walked off (coyote time).
-            if (jumpBuffer > 0 && (player.onGround || coyoteTimer > 0)) {
-                player.vel.y = -JUMP_SPEED;
-                player.onGround = false;
+            if (jumpBuffer > 0 && (player.onGround() || coyoteTimer > 0)) {
+                player.setVy(-JUMP_SPEED);
+                player.setOnGround(false);
                 jumpBuffer = coyoteTimer = 0;
-                events.add(new WorldEvent.Jumped(player.form));
+                events.add(new WorldEvent.Jumped(player.form()));
             }
-            player.vel.y += GRAVITY * dt;
+            player.setVy(player.vy() + (GRAVITY * dt));
         }
-        player.vel.y = Math.min(player.vel.y, MAX_FALL_SPEED);
+        player.setVy(Math.min(player.vy(), MAX_FALL_SPEED));
 
         // While slamming, the decaying boost rides on top of the normal fall for
         // this move (it is taken back off afterwards, so the medium's own
         // vertical physics keep running underneath it).
         boolean slamMove = player.slamming();
         if (slamMove) {
-            player.vel.y += player.slamBoost;
+            player.setVy(player.vy() + (player.slamBoost()));
         }
 
-        double fallSpeed = player.vel.y; // before the landing zeroes it
+        double fallSpeed = player.vy(); // before the landing zeroes it
         // Integrate and collide in small substeps so fast motion can't tunnel.
-        player.onGround = false;
+        player.setOnGround(false);
         onPlatform = false;
-        double dx = player.vel.x * dt, dy = player.vel.y * dt;
-        double maxStep = Math.max(1e-6, player.radius * MAX_SUBSTEP_FRACTION);
+        double dx = player.vx() * dt, dy = player.vy() * dt;
+        double maxStep = Math.max(1e-6, player.radius() * MAX_SUBSTEP_FRACTION);
         int substeps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / maxStep));
         double subDt = dt / substeps;
         for (int i = 0; i < substeps; i++) {
             // Re-read velocity each substep: a wall or floor hit zeroes it, and
             // the remaining substeps must not keep driving into the surface.
-            moveAndCollide(player.vel.x * subDt, player.vel.y * subDt);
+            moveAndCollide(player.vx() * subDt, player.vy() * subDt);
         }
 
         // Re-evaluate region state after moving so it is accurate for rendering.
-        player.inWater = overlapsOwnLiquid();
-        player.onWaterfall = inOwnWaterfall();
+        player.setInWater(overlapsOwnLiquid());
+        player.setOnWaterfall(inOwnWaterfall());
 
         if (slamMove) {
-            if (player.onGround && smashCrackedFloor()) {
+            if (player.onGround() && smashCrackedFloor()) {
                 // Smashed through: keep the slam going so the plunge continues.
                 // (The landing zeroed vel.y; restore the boost so taking it back
                 // off below leaves the base fall at zero, not upward.)
-                player.vel.y = player.slamBoost;
+                player.setVy(player.slamBoost());
             }
-            if (player.onGround) {
+            if (player.onGround()) {
                 slamBounce();
             } else {
-                player.vel.y -= player.slamBoost;
-                double tau = player.inWater ? SLAM_WATER_DECAY_TIME : SLAM_DECAY_TIME;
-                player.slamBoost *= Math.exp(-dt / tau);
-                if (player.slamBoost < SLAM_END_SPEED) {
+                player.setVy(player.vy() - (player.slamBoost()));
+                double tau = player.inWater() ? SLAM_WATER_DECAY_TIME : SLAM_DECAY_TIME;
+                player.setSlamBoost(player.slamBoost() * (Math.exp(-dt / tau)));
+                if (player.slamBoost() < SLAM_END_SPEED) {
                     endSlam();
                 }
             }
@@ -469,22 +469,22 @@ public final class World {
 
         // Touching down after being airborne (a slam's bounce clears onGround,
         // so it isn't counted here).
-        if (player.onGround && !wasGrounded) {
-            events.add(new WorldEvent.Landed(Math.max(0, fallSpeed), player.inWater));
+        if (player.onGround() && !wasGrounded) {
+            events.add(new WorldEvent.Landed(Math.max(0, fallSpeed), player.inWater()));
         }
         // Plunging into your own liquid from outside it.
-        if (!enteredStepInWater && player.inWater && !player.onWaterfall) {
+        if (!enteredStepInWater && player.inWater() && !player.onWaterfall()) {
             Water w = deepestWater();
             if (w != null) {
-                events.add(new WorldEvent.LiquidEntered(w.kind, Math.hypot(player.vel.x, player.vel.y)));
+                events.add(new WorldEvent.LiquidEntered(w.kind, Math.hypot(player.vx(), player.vy())));
             }
         }
 
         // Tick the dash down after moving (so its first step moves too); it also
         // ends early if it ran into a wall (its velocity was zeroed).
         if (player.dashing()) {
-            player.dashTime -= dt;
-            if (player.dashTime <= 0 || player.vel.x == 0) {
+            player.setDashTime(player.dashTime() - (dt));
+            if (player.dashTime() <= 0 || player.vx() == 0) {
                 endDash();
             }
         }
@@ -493,22 +493,22 @@ public final class World {
         // while jump was held, launch them with a strong exit burst. (Not when
         // dashing out sideways — the dash stays a straight line.) A geyser can
         // already have you rising faster than the burst; that speed is kept.
-        if (enteredStepInWater && !player.inWater && !player.onWaterfall && input.up
+        if (enteredStepInWater && !player.inWater() && !player.onWaterfall() && input.up
                 && !player.dashing()) {
-            player.vel.y = Math.min(player.vel.y, -WATER_EXIT_JUMP_SPEED);
-            player.onGround = false;
+            player.setVy(Math.min(player.vy(), -WATER_EXIT_JUMP_SPEED));
+            player.setOnGround(false);
         }
 
         // Record a water exit (into air, not into a waterfall) for the view.
         // (Lava doesn't splash like water, so only water exits are recorded.)
-        if (enteredStepInWater && !player.inWater && !player.onWaterfall
+        if (enteredStepInWater && !player.inWater() && !player.onWaterfall()
                 && startWater.kind == Water.Kind.WATER) {
             recordWaterExit(startWater);
         }
 
         // Standing on something refills coyote time; in the air it runs out.
         // (A slam's bounce leaves onGround false, so it grants none.)
-        coyoteTimer = player.onGround ? COYOTE_TIME : Math.max(0, coyoteTimer - dt);
+        coyoteTimer = player.onGround() ? COYOTE_TIME : Math.max(0, coyoteTimer - dt);
 
         // Touching a pearl picks it up (before the hazard checks below, so a
         // pickup on the same step as a death still shows, then drops with it).
@@ -523,11 +523,11 @@ public final class World {
         // only once the player has actually landed on the finish platform, so
         // "LEVEL COMPLETE!" waits until they hit the ground, not mid-jump.
         // Falling into a hazard kills the player (checked only if not winning).
-        if (player.onGround && overlapsAny(finishes)) {
+        if (player.onGround() && overlapsAny(finishes)) {
             finished = true;
             finishElapsed = 0;
-            finishAnchorX = player.pos.x;
-            finishAnchorY = player.pos.y;
+            finishAnchorX = player.x();
+            finishAnchorY = player.y();
             events.add(new WorldEvent.Finished(levelTime, carryingPearl()));
         } else if (touchesUrchin()) {
             die(DeathCause.URCHIN);
@@ -535,7 +535,7 @@ public final class World {
             die(DeathCause.PIT);
         } else if (touchesForeignLiquid()) {
             // The wrong element: water kills the fireball, lava kills the water ball.
-            die(player.form == Player.Form.FIRE ? DeathCause.DOUSED : DeathCause.BOILED);
+            die(player.form() == Player.Form.FIRE ? DeathCause.DOUSED : DeathCause.BOILED);
         }
     }
 
@@ -545,18 +545,18 @@ public final class World {
      */
     private void updateDash(double dt) {
         if (!player.dashing() && input.moveDir != 0) {
-            player.facing = input.moveDir > 0 ? 1 : -1;
+            player.setFacing(input.moveDir > 0 ? 1 : -1);
         }
-        player.dashCooldown = Math.max(0, player.dashCooldown - dt);
-        if (player.onGround || player.inWater || player.onWaterfall) {
-            player.dashReady = true;
+        player.setDashCooldown(Math.max(0, player.dashCooldown() - dt));
+        if (player.onGround() || player.inWater() || player.onWaterfall()) {
+            player.setDashReady(true);
         }
 
         if (input.dash && !player.dashing() && !player.slamming()
-                && player.dashReady && player.dashCooldown == 0) {
-            player.dashTime = DASH_DURATION;
-            player.dashReady = false;
-            events.add(new WorldEvent.Dashed(player.pos.x, player.pos.y, player.facing));
+                && player.dashReady() && player.dashCooldown() == 0) {
+            player.setDashTime(DASH_DURATION);
+            player.setDashReady(false);
+            events.add(new WorldEvent.Dashed(player.x(), player.y(), player.facing()));
         }
         input.dash = false;
     }
@@ -566,17 +566,17 @@ public final class World {
      * water (not standing, clinging to a waterfall, or mid-dash).
      */
     private void updateSlam(double dt) {
-        player.slamCooldown = Math.max(0, player.slamCooldown - dt);
-        if (!player.slamming() && (player.onGround || player.inWater || player.onWaterfall)) {
-            player.slamReady = true;
+        player.setSlamCooldown(Math.max(0, player.slamCooldown() - dt));
+        if (!player.slamming() && (player.onGround() || player.inWater() || player.onWaterfall())) {
+            player.setSlamReady(true);
         }
-        if (input.slam && !player.slamming() && !player.dashing() && player.slamReady
-                && player.slamCooldown == 0 && !player.onGround && !player.onWaterfall) {
-            player.slamBoost = SLAM_SPEED;
-            player.vel.y = Math.max(0, player.vel.y); // kill any rise: straight down
-            player.slamReady = false;
+        if (input.slam && !player.slamming() && !player.dashing() && player.slamReady()
+                && player.slamCooldown() == 0 && !player.onGround() && !player.onWaterfall()) {
+            player.setSlamBoost(SLAM_SPEED);
+            player.setVy(Math.max(0, player.vy())); // kill any rise: straight down
+            player.setSlamReady(false);
             jumpBuffer = coyoteTimer = 0;
-            events.add(new WorldEvent.SlamStarted(player.pos.x, player.pos.y));
+            events.add(new WorldEvent.SlamStarted(player.x(), player.y()));
         }
         input.slam = false;
     }
@@ -588,11 +588,11 @@ public final class World {
      * touched.
      */
     private void slamBounce() {
-        boolean wet = player.inWater;
-        player.vel.y = -(wet ? SLAM_WATER_BOUNCE_SPEED : SLAM_BOUNCE_SPEED);
-        player.onGround = false;
-        player.dashReady = true;
-        events.add(new WorldEvent.SlamBounced(player.pos.x, player.bottom(), wet));
+        boolean wet = player.inWater();
+        player.setVy(-(wet ? SLAM_WATER_BOUNCE_SPEED : SLAM_BOUNCE_SPEED));
+        player.setOnGround(false);
+        player.setDashReady(true);
+        events.add(new WorldEvent.SlamBounced(player.x(), player.bottom(), wet));
         endSlam();
     }
 
@@ -622,31 +622,31 @@ public final class World {
             brokenBlocks.add(b);
         }
         events.add(new WorldEvent.BlocksBroken(List.copyOf(support)));
-        player.onGround = false;
+        player.setOnGround(false);
         return true;
     }
 
     private void endSlam() {
-        player.slamBoost = 0;
-        player.slamCooldown = SLAM_COOLDOWN;
+        player.setSlamBoost(0);
+        player.setSlamCooldown(SLAM_COOLDOWN);
     }
 
     /** Stop dashing: drop to normal top speed for the medium and start the cooldown. */
     private void endDash() {
-        player.dashTime = 0;
-        player.dashCooldown = DASH_COOLDOWN;
+        player.setDashTime(0);
+        player.setDashCooldown(DASH_COOLDOWN);
         double cap = activeMoveSpeed();
-        player.vel.x = Math.max(-cap, Math.min(cap, player.vel.x));
+        player.setVx(Math.max(-cap, Math.min(cap, player.vx())));
     }
 
     private void die(DeathCause cause) {
-        player.dashTime = 0;
-        player.slamBoost = 0;
+        player.setDashTime(0);
+        player.setSlamBoost(0);
         dead = true;
         deathCause = cause;
         deathElapsed = 0;
-        deathX = player.pos.x;
-        deathY = player.pos.y;
+        deathX = player.x();
+        deathY = player.y();
         events.add(new WorldEvent.Died(cause, deathX, deathY));
     }
 
@@ -671,9 +671,9 @@ public final class World {
      * surface wins a corner exit, since that's the usual way out).
      */
     private void recordWaterExit(Water w) {
-        double vx = player.vel.x, vy = player.vel.y;
-        double cx = Math.max(w.left(), Math.min(w.right(), player.pos.x));
-        double cy = Math.max(w.top(), Math.min(w.bottom(), player.pos.y));
+        double vx = player.vx(), vy = player.vy();
+        double cx = Math.max(w.left(), Math.min(w.right(), player.x()));
+        double cy = Math.max(w.top(), Math.min(w.bottom(), player.y()));
         WorldEvent e;
         if (player.bottom() <= w.top()) {
             e = new WorldEvent.WaterExited(cx, w.top(), 0, -1, vx, vy);
@@ -709,7 +709,7 @@ public final class World {
                 return true;
             }
         }
-        return player.form == Player.Form.WATER && overlapsAny(waterfalls);
+        return player.form() == Player.Form.WATER && overlapsAny(waterfalls);
     }
 
     /** Return the player to the spawn point with cleared motion/medium state. */
@@ -720,20 +720,20 @@ public final class World {
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
         for (Pearl pearl : pearls) pearl.collected = false; // a carried pearl is dropped
         brokenBlocks.clear();
-        player.pos.x = spawnX;
-        player.pos.y = spawnY;
-        player.vel.x = player.vel.y = 0;
-        player.onGround = false;
-        player.inWater = false;
-        player.onWaterfall = false;
-        player.form = Player.Form.WATER; // every life starts as the water ball
-        player.dashTime = 0;
-        player.dashCooldown = 0;
-        player.dashReady = true;
-        player.slamBoost = 0;
-        player.slamCooldown = 0;
-        player.slamReady = true;
-        player.facing = 1;
+        player.setX(spawnX);
+        player.setY(spawnY);
+        player.setVel(0, 0);
+        player.setOnGround(false);
+        player.setInWater(false);
+        player.setOnWaterfall(false);
+        player.setForm(Player.Form.WATER); // every life starts as the water ball
+        player.setDashTime(0);
+        player.setDashCooldown(0);
+        player.setDashReady(true);
+        player.setSlamBoost(0);
+        player.setSlamCooldown(0);
+        player.setSlamReady(true);
+        player.setFacing(1);
     }
 
     /**
@@ -743,38 +743,38 @@ public final class World {
      */
     private void moveAndCollide(double dx, double dy) {
         double prevBottom = player.bottom(); // feet before this substep (one-way platforms)
-        player.pos.add(dx, dy);
+        player.moveBy(dx, dy);
 
         for (Block b : blocks) {
             Collision.Hit hit = Collision.resolve(player, b);
             if (!hit.collided) {
                 continue;
             }
-            player.pos.add(hit.pushX, hit.pushY);
+            player.moveBy(hit.pushX, hit.pushY);
 
             // Cancel velocity into the surface.
-            if (hit.normalX != 0 && Math.signum(player.vel.x) == -Math.signum(hit.normalX)) {
-                player.vel.x = 0;
+            if (hit.normalX != 0 && Math.signum(player.vx()) == -Math.signum(hit.normalX)) {
+                player.setVx(0);
             }
-            if (hit.normalY != 0 && Math.signum(player.vel.y) == -Math.signum(hit.normalY)) {
-                player.vel.y = 0;
+            if (hit.normalY != 0 && Math.signum(player.vy()) == -Math.signum(hit.normalY)) {
+                player.setVy(0);
             }
             // Landing on top of a block (normal points up).
             if (hit.normalY < 0) {
-                player.onGround = true;
+                player.setOnGround(true);
             }
         }
 
         // One-way platforms: a descending player that was above the line last
         // substep lands on top; a rising player passes straight up through it.
         for (Platform pf : platforms) {
-            if (player.vel.y >= 0
+            if (player.vy() >= 0
                     && player.right() > pf.left() && player.left() < pf.right()
                     && prevBottom <= pf.top() + PLATFORM_LANDING_TOLERANCE
                     && player.bottom() >= pf.top()) {
-                player.pos.y = pf.top() - player.radius;
-                player.vel.y = 0;
-                player.onGround = true;
+                player.setY(pf.top() - player.radius());
+                player.setVy(0);
+                player.setOnGround(true);
                 onPlatform = true;
             }
         }
@@ -796,7 +796,7 @@ public final class World {
      * To the fireball a waterfall is a lethal liquid (see {@link #touchesForeignLiquid}).
      */
     private boolean inOwnWaterfall() {
-        return player.form == Player.Form.WATER && overlapsAny(waterfalls);
+        return player.form() == Player.Form.WATER && overlapsAny(waterfalls);
     }
 
     /** @return true if the player touches a liquid their form cannot survive. */
@@ -807,7 +807,7 @@ public final class World {
                 return true;
             }
         }
-        return player.form == Player.Form.FIRE && overlapsAny(waterfalls);
+        return player.form() == Player.Form.FIRE && overlapsAny(waterfalls);
     }
 
     /** @return true if the player's hitbox overlaps any rectangle in the list. */
@@ -826,9 +826,9 @@ public final class World {
      */
     private double steerHorizontal(double vx, double target, double dt) {
         double accel, turn, friction;
-        if (player.inWater) {
+        if (player.inWater()) {
             accel = WATER_ACCEL; turn = WATER_TURN; friction = WATER_FRICTION;
-        } else if (player.onGround) {
+        } else if (player.onGround()) {
             accel = LAND_ACCEL; turn = LAND_TURN; friction = LAND_FRICTION;
         } else {
             accel = AIR_ACCEL; turn = AIR_TURN; friction = AIR_FRICTION;

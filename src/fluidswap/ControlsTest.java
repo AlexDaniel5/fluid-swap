@@ -127,18 +127,18 @@ public final class ControlsTest {
         in.key(KeyEvent.VK_A, true, w.input());
         in.key(KeyEvent.VK_LEFT, true, w.input());
         in.key(KeyEvent.VK_A, false, w.input());
-        double x0 = w.player.pos.x;
+        double x0 = w.player.x();
         for (int i = 0; i < 20; i++) {
             in.applyTo(w.input());
             w.step(1 / 60.0);
         }
-        check("letting go of A while ← is held keeps moving left", w.player.pos.x < x0 - 1);
+        check("letting go of A while ← is held keeps moving left", w.player.x() < x0 - 1);
         in.key(KeyEvent.VK_LEFT, false, w.input());
         for (int i = 0; i < 60; i++) {
             in.applyTo(w.input());
             w.step(1 / 60.0);
         }
-        check("both released: the orb comes to a stop", w.player.vel.x == 0);
+        check("both released: the orb comes to a stop", w.player.vx() == 0);
     }
 
     private static void testOnePressPerPress() {

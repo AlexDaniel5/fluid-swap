@@ -161,13 +161,13 @@ final class Hud {
                 + "   Pause: Esc   Mute: M",
                 12, 22, 9, 2, HUD_INK, MARBLE_HI, false);
         String dash = p.dashing() ? "DASHING"
-                : p.dashReady && p.dashCooldown == 0 ? "ready" : "spent";
+                : p.dashReady() && p.dashCooldown() == 0 ? "ready" : "spent";
         String slam = p.slamming() ? "SLAMMING"
-                : p.slamReady && p.slamCooldown == 0 ? "ready" : "spent";
+                : p.slamReady() && p.slamCooldown() == 0 ? "ready" : "spent";
         pixelText(g2, "Medium: " + medium + "   speed=" + (int) world.activeMoveSpeed()
                 + "   dash: " + dash + "   slam: " + slam,
                 12, 44, 9, 2, HUD_INK, MARBLE_HI, false);
-        String form = p.form == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
+        String form = p.form() == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
         String formKey = keymap.names(Keymap.Action.FORM, "/");
         String swap = world.formSwitchUnsafe() ? "[" + formKey + ": UNSAFE here]" : "[" + formKey + " to switch]";
         pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)

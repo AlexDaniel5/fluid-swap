@@ -595,25 +595,25 @@ final class Renderer {
      * changes the look; the hitbox and physics are the same.
      */
     private void drawPlayer(Graphics2D g, Player p) {
-        boolean fire = p.form == Player.Form.FIRE;
+        boolean fire = p.form() == Player.Form.FIRE;
         Color edge = fire ? FIRE_EDGE : WATER_EDGE;
         Color body = fire ? FIRE_BODY : WATER_BODY;
         Color core = fire ? FIRE_CORE : WATER_CORE;
         Color hot  = fire ? FIRE_CAUSTIC : WATER_CAUSTIC;
-        double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX;
+        double cx = p.x() / PX, cy = p.y() / PX, r = p.radius() / PX;
         if (p.dashing()) {
             // Stretched along the dash, with a bright leading edge.
             double rx = r + 1.5, ry = r - 1;
-            double bx = cx - p.facing * 0.5;
+            double bx = cx - p.facing() * 0.5;
             orb(g, bx, cy, rx, ry, edge, body, core);
             g.setColor(hot);
-            int lead = (int) Math.floor(bx + p.facing * (rx - 2));
+            int lead = (int) Math.floor(bx + p.facing() * (rx - 2));
             g.fillRect(lead, (int) Math.floor(cy) - 1, 1, 2);
             return;
         }
         if (p.slamming()) {
             // Squashed tall along the fall, with a bright leading edge underneath.
-            double k = Math.min(1.0, p.slamBoost / (World.SLAM_SPEED * 0.5));
+            double k = Math.min(1.0, p.slamBoost() / (World.SLAM_SPEED * 0.5));
             double rx = r - k, ry = r + 1.5 * k;
             orb(g, cx, cy - 0.5, rx, ry, edge, body, core);
             g.setColor(hot);
@@ -670,9 +670,9 @@ final class Renderer {
      */
     private void drawSwitchWarning(Graphics2D g, Player p) {
         if ((frame / 10) % 3 == 2) return;
-        boolean fire = p.form == Player.Form.FIRE;
+        boolean fire = p.form() == Player.Form.FIRE;
         g.setColor(fire ? WATER_EDGE : FIRE_EDGE); // the form that would die here
-        double cx = p.pos.x / PX, cy = p.pos.y / PX, r = p.radius / PX + 2.5;
+        double cx = p.x() / PX, cy = p.y() / PX, r = p.radius() / PX + 2.5;
         int dots = 12;
         double spin = frame * 0.03;
         for (int i = 0; i < dots; i++) {

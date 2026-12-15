@@ -29,7 +29,7 @@ public final class LevelValidator {
     public static List<String> validate(World w, Function<Object, String> origin) {
         Function<Rect, String> where = r -> at(r) + origin.apply(r);
         List<String> problems = new ArrayList<>();
-        double r = w.player.radius;
+        double r = w.player.radius();
         double sl = w.spawnX() - r, st = w.spawnY() - r, sr = w.spawnX() + r, sb = w.spawnY() + r;
 
         for (Block b : w.blocks()) {

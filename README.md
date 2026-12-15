@@ -119,7 +119,10 @@ dashing it never gets up the backflow.
 
 ## Requirements
 
-You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
+**To just play** the built JAR (see [Playable JAR](#playable-jar)), any Java
+**runtime** 17 or newer is enough (e.g. Eclipse Temurin JRE 17+); nothing else.
+
+**To build** the game, you need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 `javac`, not just a Java runtime. There are no other dependencies.
 
 - **Ubuntu / Debian / WSL:** install the *full* JDK, not the `-headless` one:
@@ -146,7 +149,27 @@ You need a **Java Development Kit (JDK) 17 or newer** — the one that provides
 ./run.sh lvl2 --debug # any combination of the above
 ./run.sh test         # build + run the headless collision, audio and controls tests
 ./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
+./run.sh jar          # build dist/FluidSwap.jar, a single file to share and play
 ```
+
+### Playable JAR
+
+`./run.sh jar` builds `dist/FluidSwap.jar`, one file of about 2 MB with the
+game, its level files and its sounds inside. Anyone with Java 17 or newer
+installed (a runtime is enough, no JDK or `javac`) can play it:
+
+- **Double-click** it in Windows Explorer, macOS Finder or most Linux file
+  managers. Java's installer usually sets this up; if the file opens as an
+  archive instead, open it with Java (on macOS: right-click, Open).
+- **Or** run `java -jar FluidSwap.jar`, with the same options as `run.sh`
+  (`lvl3`, `--debug`).
+
+The classes are compiled with `--release 17`, so the JAR runs on Java 17
+even when built with a newer JDK, and the tests are left out. A `levels`
+folder next to the JAR overrides the bundled levels, so you can share edited
+or new levels without rebuilding. Settings and best times are saved per user
+as usual. If the game can't start (no level files), it says so in a dialog,
+since a double-clicked JAR has no terminal.
 
 The **level-select menu** shows one numbered button per level. Press its number
 key (1–5, or the keypad) or click it. Levels are numbered 1–5 in the order
@@ -414,6 +437,9 @@ pointing downstream.
 ## Level files
 
 Each level is a plain-text file, `levels/level1.txt`, `level2.txt` and so on.
+The folder is the first of: `-Dfluidswap.levels=<folder>` if given, `./levels`,
+a `levels` folder next to the compiled classes or the JAR, and finally the
+levels bundled inside the JAR.
 The game has as many levels as there are files numbered from 1 up, so
 dropping in `level6.txt` adds a sixth level to the menu. Each line is a keyword
 followed by numbers (px, with y pointing down), and `#` starts a comment:
@@ -466,6 +492,13 @@ The level's contents (`blocks()`, `waters()`, ...) come back as read-only lists.
 finish and timer state are getters (`isDead()`, `deathCause()`,
 `isFinished()`, `levelTime()`, ...).
 
+`Player` works the same way. Its state (`x()`, `y()`, `vx()`, `vy()`,
+`form()`, `onGround()`, `dashReady()`, `slamBoost()`, ...) is read through
+getters. Only `World` changes it as it simulates, through package-private
+setters (`setVel`, `moveBy`, `setForm`, ...), which the tests also use to set
+up a situation. So the view, the HUD and the audio can read the player but
+not move it.
+
 `world.events()` lists what happened during the most recent `step()` as small
 records from the sealed `WorldEvent` interface: `Jumped`, `Landed`,
 `Dashed`, `SlamStarted`, `SlamBounced`, `BlocksBroken`, `WaterExited`,
@@ -482,7 +515,7 @@ instead of reading counters.
 
 | File | Role |
 |------|------|
-| `Player.java` | the character: circle sprite + box hitbox + physics state |
+| `Player.java` | the character: circle sprite + box hitbox + physics state (read through getters; only `World` changes it) |
 | `Block.java` | a box of terrain (with a visual `Type`) |
 | `Water.java` | a non-solid water region, optionally with a current |
 | `Waterfall.java` | a non-solid vertical column you cling to and climb slowly |

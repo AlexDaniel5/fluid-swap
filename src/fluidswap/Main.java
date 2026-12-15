@@ -1,6 +1,8 @@
 package fluidswap;
 
+import java.awt.GraphicsEnvironment;
 import javax.swing.JFrame;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 /**
@@ -14,13 +16,14 @@ import javax.swing.SwingUtilities;
  *       trigger region over the scene. F5 reloads the current level's file.</li>
  * </ul>
  * The levels are read from {@code levels/levelN.txt} (see {@link Level}).
+ * Run from the JAR ({@code ./run.sh jar} builds it), the same options follow
+ * {@code java -jar FluidSwap.jar}.
  */
 public final class Main {
     public static void main(String[] args) {
         if (Level.COUNT == 0) {
-            System.err.println("No level files found: expected level1.txt in "
-                    + Level.dir().getAbsolutePath() + " (set -Dfluidswap.levels=<folder> to use another).");
-            System.exit(1);
+            fail("No level files found: expected level1.txt in "
+                    + Level.dir().toAbsolutePath() + " (set -Dfluidswap.levels=<folder> to use another).");
         }
         boolean debug = false;
         int levelIndex = -1; // negative: show the level-select menu
@@ -54,7 +57,20 @@ public final class Main {
 
     private static void usage(String problem) {
         System.err.println("Error: " + problem);
-        System.err.println("Usage: ./run.sh [lvl1 | lvl2 | lvl3 | lvl4] [--debug]");
+        System.err.println("Usage: ./run.sh [lvl1 .. lvl" + Level.COUNT + "] [--debug]"
+                + "   (or: java -jar FluidSwap.jar [lvlN] [--debug])");
         System.exit(2);
+    }
+
+    /**
+     * Report a problem that stops the game from starting, and exit. Also in a
+     * dialog, since a double-clicked JAR has no terminal to print to.
+     */
+    private static void fail(String problem) {
+        System.err.println(problem);
+        if (!GraphicsEnvironment.isHeadless()) {
+            JOptionPane.showMessageDialog(null, problem, "Fluid Swap", JOptionPane.ERROR_MESSAGE);
+        }
+        System.exit(1);
     }
 }

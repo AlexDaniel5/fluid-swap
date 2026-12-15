@@ -35,8 +35,8 @@ final class Camera {
     /** Ease toward keeping the player centred, clamped to the world. */
     void follow(World world, int viewW, int viewH, double dt) {
         Player p = world.player;
-        double targetX = clamp(p.pos.x - viewW / 2.0, (int) world.width(), viewW);
-        double targetY = clamp(p.pos.y - viewH / 2.0, (int) world.height(), viewH);
+        double targetX = clamp(p.x() - viewW / 2.0, (int) world.width(), viewW);
+        double targetY = clamp(p.y() - viewH / 2.0, (int) world.height(), viewH);
 
         if (!placed) {               // snap on the first frame, then ease
             x = targetX;

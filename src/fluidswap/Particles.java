@@ -228,7 +228,7 @@ final class Particles {
         }
         Player p = world.player;
         if (world.carryingPearl()) {
-            double tx = p.pos.x - p.facing * 30, ty = p.pos.y - 26;
+            double tx = p.x() - p.facing() * 30, ty = p.y() - 26;
             if (!carryInit) {
                 carryX = tx;
                 carryY = ty;
@@ -251,13 +251,13 @@ final class Particles {
             if (gh[2] <= 0) it.remove();
         }
         if (p.dashing() && !world.isDead()) {
-            ghosts.add(new double[] {p.pos.x, p.pos.y, GHOST_LIFE});
+            ghosts.add(new double[] {p.x(), p.y(), GHOST_LIFE});
             // A thin streak of wisps shed from the trailing edge.
             Droplet d = new Droplet();
             d.smoke = true;
-            d.x = p.pos.x - p.facing * p.radius;
-            d.y = p.pos.y + (fx.nextDouble() - 0.5) * p.radius * 1.4;
-            d.vx = -p.facing * 40;
+            d.x = p.x() - p.facing() * p.radius();
+            d.y = p.y() + (fx.nextDouble() - 0.5) * p.radius() * 1.4;
+            d.vx = -p.facing() * 40;
             d.vy = -20 - fx.nextDouble() * 30;
             d.life = d.maxLife = 0.25 + fx.nextDouble() * 0.2;
             d.size = 1;
@@ -270,8 +270,8 @@ final class Particles {
         Player p = world.player;
         if (p.slamming() && !world.isDead()) {
             // Denser while the boost is strong; thins out as it decays.
-            if (p.slamBoost > World.SLAM_SPEED * 0.25 || frame % 2 == 0) {
-                ghosts.add(new double[] {p.pos.x, p.pos.y, GHOST_LIFE});
+            if (p.slamBoost() > World.SLAM_SPEED * 0.25 || frame % 2 == 0) {
+                ghosts.add(new double[] {p.x(), p.y(), GHOST_LIFE});
             }
         }
         for (Iterator<double[]> it = shocks.iterator(); it.hasNext(); ) {
@@ -288,16 +288,16 @@ final class Particles {
         Player p = world.player;
         if (dripTime > 0) {
             dripTime = Math.max(0, dripTime - dt);
-            if (p.inWater || world.isDead()) {
+            if (p.inWater() || world.isDead()) {
                 dripTime = 0;
             } else {
                 dripAccum += dt * 30 * (dripTime / DRIP_DURATION); // tapers off
                 while (dripAccum >= 1) {
                     dripAccum -= 1;
-                    addDroplet(p.pos.x + (fx.nextDouble() - 0.5) * p.radius * 1.6,
-                            p.pos.y + p.radius * 0.6,
-                            p.vel.x * 0.3 + (fx.nextDouble() - 0.5) * 40,
-                            p.vel.y * 0.2 + 40,
+                    addDroplet(p.x() + (fx.nextDouble() - 0.5) * p.radius() * 1.6,
+                            p.y() + p.radius() * 0.6,
+                            p.vx() * 0.3 + (fx.nextDouble() - 0.5) * 40,
+                            p.vy() * 0.2 + 40,
                             0.35 + fx.nextDouble() * 0.25, 2 + fx.nextDouble() * 2);
                 }
             }
@@ -339,10 +339,10 @@ final class Particles {
 
     /** Dash afterimages: translucent copies of the orb fading out behind it. */
     void drawGhosts(Graphics2D g, Player p) {
-        double r = p.radius / PX;
+        double r = p.radius() / PX;
         for (double[] gh : ghosts) {
             double t = gh[2] / GHOST_LIFE; // 1 fresh -> 0 gone
-            boolean fire = p.form == Player.Form.FIRE;
+            boolean fire = p.form() == Player.Form.FIRE;
             g.setColor(fire ? new Color(230, 110, 40, (int) (130 * t))
                             : new Color(60, 140, 196, (int) (130 * t)));
             blob(g, gh[0] / PX, gh[1] / PX, r * (0.6 + 0.4 * t), r * (0.45 + 0.4 * t));
