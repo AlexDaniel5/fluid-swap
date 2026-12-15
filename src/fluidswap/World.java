@@ -184,7 +184,6 @@ public final class World {
         public void pressJump() { jump = true; }
         /** Dash in the facing direction. */
         public void pressDash() { dash = true; }
-        /** Ground slam. */
         public void pressSlam() { slam = true; }
         /** Toggle between the water ball and the fireball. */
         public void pressForm() { form = true; }
@@ -219,9 +218,9 @@ public final class World {
     // the view's hit-stop freezes don't count.
     private double levelTime = 0;
 
-    // Death + respawn. `dead` latches when the player enters a hazard and plays
-    // a short death sequence (DEATH_DURATION) before respawning at the spawn
-    // point. Input is ignored while dead. `deathX/deathY` anchor the effect.
+    // Death + respawn. `dead` latches when the player dies and plays a short
+    // death sequence (DEATH_DURATION) before respawning at the last checkpoint
+    // (or the spawn). Input is ignored while dead. `deathX/deathY` anchor the effect.
     public static final double DEATH_DURATION = 1.0; // seconds of death effect
     private boolean dead = false;
     private double deathElapsed = 0;
@@ -375,7 +374,7 @@ public final class World {
 
         if (dead) {
             // Death sequence: frozen at the death spot, input ignored, then
-            // respawn at the start once the effect has played out.
+            // respawn once the effect has played out (an urchin death waits for retry()).
             deathElapsed += dt;
             input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;

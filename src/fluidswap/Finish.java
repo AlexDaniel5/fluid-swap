@@ -5,8 +5,6 @@ package fluidswap;
  * shrine sunk into the summit pool. Like {@link Water} and {@link Waterfall} it
  * never collides; {@link World} checks it as a trigger after movement, and the
  * first time the player's hitbox enters it the level is completed.
- *
- * (This is the "glowing area" the engine's comments always reserved a slot for.)
  */
 public final class Finish extends Rect {
 

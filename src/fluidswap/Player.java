@@ -67,7 +67,6 @@ public final class Player {
     public boolean inWater() { return inWater; }
     /** True when the hitbox overlaps a waterfall column (can cling and climb). */
     public boolean onWaterfall() { return onWaterfall; }
-    /** The current form. */
     public Form form() { return form; }
 
     /** The liquid this form swims in (the other kind kills it). */

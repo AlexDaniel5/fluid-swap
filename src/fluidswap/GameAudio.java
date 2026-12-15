@@ -147,7 +147,7 @@ final class GameAudio {
                 default -> audio.play(Sfx.DEATH_PIT);
             }
         } else if (e instanceof WorldEvent.Respawned) {
-            audio.play(Sfx.RESPAWN); // back at the spawn after a fall (Retry is announced by retried())
+            audio.play(Sfx.RESPAWN); // respawned after a death (Retry is announced by retried())
         } else if (e instanceof WorldEvent.Finished) {
             audio.play(lastLevel ? Sfx.ALL_COMPLETE : Sfx.LEVEL_COMPLETE);
         }

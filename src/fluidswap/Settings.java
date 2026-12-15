@@ -5,8 +5,8 @@ import java.util.Map;
 import java.util.prefs.Preferences;
 
 /**
- * Saves the audio settings (master and effects volume, mute), the key
- * bindings, each level's best time and which hidden pearls have been found, between runs,
+ * Saves the audio settings (master, effects and music volume, mute), the
+ * on/off options, the key bindings, each level's best time and which hidden pearls have been found, between runs,
  * using the JDK's built-in {@link Preferences} store, so there are no files
  * or dependencies to manage. On Linux and macOS that is a small XML file
  * under {@code ~/.java/.userPrefs}; on Windows, the registry.

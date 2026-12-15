@@ -555,7 +555,7 @@ public final class GamePanel extends JPanel {
                 impact(0.10, 9, 0.35); // pricked, doused or boiled: a sharp hit
             }
         } else if (e instanceof WorldEvent.Respawned) {
-            hud.fadeIn(); // back at the spawn: fade in from dark
+            hud.fadeIn(); // respawned: fade in from dark
         } else if (e instanceof WorldEvent.Finished f) {
             double prevBest = settings.bestTime(levelIndex);
             Settings.Medal before = Settings.medal(prevBest, world.par());

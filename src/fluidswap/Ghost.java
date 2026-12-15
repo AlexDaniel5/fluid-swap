@@ -50,7 +50,6 @@ public final class Ghost {
     /** The finishing time of the run (seconds). */
     public double time() { return time; }
 
-    /** Number of samples. */
     public int samples() { return xs.length; }
 
     /** When checkpoint {@code index} was lit in this run, or NaN if it wasn't. */

@@ -17,8 +17,8 @@ import java.awt.Rectangle;
 import java.awt.event.KeyEvent;
 
 /**
- * The audio row shown on the level-select and pause menus: master and
- * effects volume as ten-segment bars with -/+ buttons, and a sound on/off
+ * The audio row shown on the level-select and pause menus: master, effects
+ * and music volume as ten-segment bars with -/+ buttons, and a sound on/off
  * button. Also the audio hotkeys (M mute, -/+ master, [/] effects), which
  * work in-game too. Every change is saved straight away.
  */

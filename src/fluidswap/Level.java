@@ -18,7 +18,7 @@ import java.util.Map;
  * The game's levels, read from plain-text files {@code levels/level1.txt},
  * {@code level2.txt}, ... (the format is described in {@link LevelFile}).
  * The levels are the files numbered 1, 2, 3 ... up to the first missing
- * number, so adding {@code level6.txt} adds a sixth level.
+ * number, so adding {@code level7.txt} adds a seventh level.
  *
  * <p>{@link #build(int)} reads level {@code n} (0-based) from disk each time
  * and checks it with {@link LevelValidator}, so an edited file takes effect

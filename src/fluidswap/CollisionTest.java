@@ -1,8 +1,7 @@
 package fluidswap;
 
 /**
- * Headless tests proving the circle character collides with box terrain.
- * No external test framework needed — run with:
+ * Headless tests. No external test framework needed — run with:
  *   java -cp out fluidswap.CollisionTest
  * Exits non-zero if any assertion fails.
  */
@@ -283,7 +282,7 @@ public final class CollisionTest {
         }
         w.input().move(1);
         for (int i = 0; i < 240; i++) step(w, dt); // reach top speed moving right
-        w.input().move(-1);                            // flip input
+        w.input().move(-1);
         int frames = 0;
         while (p.vx() > 0 && frames < 1000) { step(w, dt); frames++; }
         return frames;
@@ -297,7 +296,7 @@ public final class CollisionTest {
         Player swim = new Player(100, 300, 20);
         World sw = new World(swim);
         sw.addWater(new Water(-1000, 0, 4000, 4000)); // deep, fully submerged
-        sw.input().holdUp(true);                             // hold "up"
+        sw.input().holdUp(true);
 
         double startY = swim.y();
         for (int i = 0; i < 60; i++) step(sw, dt);      // let the ascent ramp in
@@ -343,7 +342,7 @@ public final class CollisionTest {
         w.input().holdUp(true);
         for (int i = 0; i < upFrames; i++) step(w, dt);
         w.input().holdUp(false);
-        w.input().holdDown(true); // now dive
+        w.input().holdDown(true);
         int frames = 0;
         while (p.vy() < 0 && frames < 2000) { step(w, dt); frames++; }
         return frames;
@@ -359,7 +358,7 @@ public final class CollisionTest {
         double peakUp = 0;        // most-negative (fastest upward) vel.y seen
         boolean leftWater = false;
         for (int i = 0; i < 240; i++) {
-            w.input().holdUp(true);       // swimming up
+            w.input().holdUp(true);
             w.input().pressJump(); // jump held
             step(w, dt);
             peakUp = Math.min(peakUp, p.vy());

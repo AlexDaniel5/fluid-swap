@@ -40,7 +40,6 @@ public final class Collision {
             return Hit.NONE;
         }
 
-        // Overlap depth on each axis.
         double overlapX = Math.min(p.right(), b.right()) - Math.max(p.left(), b.left());
         double overlapY = Math.min(p.bottom(), b.bottom()) - Math.max(p.top(), b.top());
 
