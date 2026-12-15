@@ -124,6 +124,11 @@ public final class World {
     public static final double COYOTE_TIME = 0.08;  // s after leaving the ground
     public static final double JUMP_BUFFER = 0.10;  // s a jump press is remembered
 
+    // Popping a void wisp with a slam bounces you a full jump's height and
+    // refills the dash and the slam, so wisps can be chained.
+    public static final double WISP_BOUNCE_SPEED = JUMP_SPEED;
+    public static final double WISP_SLAM_COOLDOWN = 0.12; // s, shorter than a normal slam's
+
     public final Player player;
     private final List<Block> blocks = new ArrayList<>();
     private final List<Water> waters = new ArrayList<>();
@@ -133,10 +138,20 @@ public final class World {
     private final List<Platform> platforms = new ArrayList<>(); // one-way (land from above)
     private final List<Urchin> urchins = new ArrayList<>();     // enemies (touch = death)
     private final List<Pearl> pearls = new ArrayList<>();       // hidden collectibles
+    private final List<Checkpoint> checkpoints = new ArrayList<>(); // respawn points, lit by touch
+    private final List<Wisp> wisps = new ArrayList<>();         // patrolling enemies (slam to pop)
+    private final List<Brazier> braziers = new ArrayList<>();   // elemental switches
+    private final List<Gate> gates = new ArrayList<>();         // solid until their braziers say so
+
+    // Seconds since the level started or was restarted, including deaths
+    // (unlike levelTime, it runs on the "YOU DIED" screen). Drives the wisps.
+    private double clock;
 
     // World size in px (the camera clamps to it). Defaults to level 1's size.
     private double width = Level.WIDTH;
     private double height = Level.HEIGHT;
+    // The level's par (gold-medal) time in seconds, or 0 if it has none.
+    private double par;
 
     // Whether the last move landed on a one-way platform (a slam can't smash
     // through one). A slam smashes the floor only when every block under the
@@ -213,9 +228,13 @@ public final class World {
     private double deathX, deathY;
     private DeathCause deathCause;
     private final double spawnX, spawnY;
+    // The last checkpoint touched (respawns go there), or null for the spawn.
+    private Checkpoint activeCheckpoint;
+    // Deaths since the level started or was restarted.
+    private int deaths;
 
     /** What killed the player. */
-    public enum DeathCause { PIT, URCHIN, DOUSED, BOILED }
+    public enum DeathCause { PIT, URCHIN, DOUSED, BOILED, WISP }
 
     public World(Player player) {
         this.player = player;
@@ -234,6 +253,10 @@ public final class World {
     public void addPlatform(Platform pf) { platforms.add(pf); }
     public void addUrchin(Urchin u) { urchins.add(u); }
     public void addPearl(Pearl p) { pearls.add(p); }
+    public void addCheckpoint(Checkpoint c) { checkpoints.add(c); }
+    public void addWisp(Wisp w) { wisps.add(w); w.moveTo(clock); }
+    public void addBrazier(Brazier b) { braziers.add(b); updateGates(true); }
+    public void addGate(Gate g) { gates.add(g); updateGates(true); }
 
     // Read-only views of the level's contents (blocks changes as slabs break).
     public List<Block> blocks() { return Collections.unmodifiableList(blocks); }
@@ -244,6 +267,18 @@ public final class World {
     public List<Platform> platforms() { return Collections.unmodifiableList(platforms); }
     public List<Urchin> urchins() { return Collections.unmodifiableList(urchins); }
     public List<Pearl> pearls() { return Collections.unmodifiableList(pearls); }
+    public List<Checkpoint> checkpoints() { return Collections.unmodifiableList(checkpoints); }
+    public List<Wisp> wisps() { return Collections.unmodifiableList(wisps); }
+    public List<Brazier> braziers() { return Collections.unmodifiableList(braziers); }
+    public List<Gate> gates() { return Collections.unmodifiableList(gates); }
+
+    /** Seconds since the level started or restarted (deaths and the "YOU DIED" wait included). */
+    public double clock() { return clock; }
+
+    /** The checkpoint a death now respawns at, or null (the level's spawn). */
+    public Checkpoint activeCheckpoint() { return activeCheckpoint; }
+    /** Deaths since the level started or was restarted. */
+    public int deaths() { return deaths; }
 
     /** The controls: set them before each {@link #step}. */
     public Input input() { return input; }
@@ -281,6 +316,12 @@ public final class World {
         return false;
     }
 
+    /** The level's par time in seconds (beat it for gold), or 0 if it has none. */
+    public double par() { return par; }
+
+    /** Set the level's par time (seconds; 0 for none). */
+    public void setPar(double seconds) { par = seconds; }
+
     /** Set the world's size (px) for camera clamping. */
     public void setSize(double width, double height) {
         this.width = width;
@@ -302,6 +343,14 @@ public final class World {
     /** Advance the simulation by {@code dt} seconds. */
     public void step(double dt) {
         events.clear();
+        for (Gate g : gates) g.tick(dt);
+        if (!finished) {
+            clock += dt;
+            for (Wisp wisp : wisps) {
+                wisp.tick(dt);
+                wisp.moveTo(clock);
+            }
+        }
         if (finished) {
             // Victory: input is ignored and the player holds still at the flag,
             // so the level can't be disturbed or the goal re-triggered.
@@ -318,7 +367,11 @@ public final class World {
             return;
         }
 
-        levelTime += dt;
+        // A death costs the same time whatever killed you: the "YOU DIED"
+        // screen after an urchin waits on the player, and that wait is free.
+        if (!dead || deathElapsed < DEATH_DURATION) {
+            levelTime += dt;
+        }
 
         if (dead) {
             // Death sequence: frozen at the death spot, input ignored, then
@@ -519,6 +572,58 @@ public final class World {
             }
         }
 
+        // Braziers: the fireball lights one by touching it, the water ball
+        // douses it; then the gates follow their braziers.
+        for (Brazier b : braziers) {
+            if (Collision.intersects(player, b)) {
+                boolean fire = player.form() == Player.Form.FIRE;
+                if (fire != b.lit()) {
+                    b.setLit(fire);
+                    events.add(new WorldEvent.BrazierChanged(b, fire));
+                }
+            }
+        }
+        updateGates(false);
+
+        // A slam landing on a wisp pops it and bounces you; any other touch is fatal.
+        boolean wispKill = false;
+        for (Wisp wisp : wisps) {
+            if (wisp.popped() || !wisp.touches(player)) continue;
+            if (slamMove && player.vy() >= 0 && player.y() < wisp.y()) {
+                wisp.pop();
+                player.setVy(-WISP_BOUNCE_SPEED);
+                player.setOnGround(false);
+                player.setSlamBoost(0);
+                player.setSlamCooldown(WISP_SLAM_COOLDOWN);
+                player.setSlamReady(true);
+                player.setDashReady(true);
+                coyoteTimer = jumpBuffer = 0;
+                events.add(new WorldEvent.WispPopped(wisp.x(), wisp.y()));
+            } else {
+                wispKill = true;
+            }
+        }
+
+        // Touching a checkpoint lights it: deaths now respawn there, and a
+        // pearl carried to it is banked (kept through later deaths).
+        for (Checkpoint cp : checkpoints) {
+            if (Collision.intersects(player, cp)) {
+                boolean banking = false;
+                for (Pearl pearl : pearls) {
+                    if (pearl.collected && !pearl.banked) {
+                        pearl.banked = true;
+                        banking = true;
+                    }
+                }
+                if (cp != activeCheckpoint) {
+                    activeCheckpoint = cp;
+                    events.add(new WorldEvent.CheckpointReached(cp, levelTime, banking));
+                } else if (banking) {
+                    events.add(new WorldEvent.CheckpointReached(cp, levelTime, true));
+                }
+            }
+        }
+
         // Reaching the goal completes the level (latched; triggers once) — but
         // only once the player has actually landed on the finish platform, so
         // "LEVEL COMPLETE!" waits until they hit the ground, not mid-jump.
@@ -531,6 +636,8 @@ public final class World {
             events.add(new WorldEvent.Finished(levelTime, carryingPearl()));
         } else if (touchesUrchin()) {
             die(DeathCause.URCHIN);
+        } else if (wispKill) {
+            die(DeathCause.WISP);
         } else if (overlapsAny(hazards)) {
             die(DeathCause.PIT);
         } else if (touchesForeignLiquid()) {
@@ -605,6 +712,11 @@ public final class World {
         if (onPlatform) {
             return false;
         }
+        for (Gate g : gates) {
+            boolean under = !g.open() && g.right() > player.left() && g.left() < player.right()
+                    && Math.abs(g.top() - player.bottom()) <= SUPPORT_TOLERANCE;
+            if (under) return false; // a shut gate never breaks
+        }
         List<Block> support = new ArrayList<>();
         for (Block b : blocks) {
             boolean under = b.right() > player.left() && b.left() < player.right()
@@ -647,6 +759,7 @@ public final class World {
         deathElapsed = 0;
         deathX = player.x();
         deathY = player.y();
+        deaths++;
         events.add(new WorldEvent.Died(cause, deathX, deathY));
     }
 
@@ -659,9 +772,15 @@ public final class World {
         return false;
     }
 
-    /** Retry after an enemy death: back to the spawn with input cleared. */
+    /**
+     * Retry after an enemy death: back to the last checkpoint (or the spawn)
+     * with input cleared. The run goes on: the timer and death count are kept.
+     */
     public void retry() {
-        restart();
+        if (!dead) return;
+        input.clearAll();
+        events.clear(); // the caller's own doing: nothing to report
+        respawn();
     }
 
     /**
@@ -692,6 +811,10 @@ public final class World {
         finished = false;
         finishElapsed = 0;
         levelTime = 0;
+        clock = 0;
+        deaths = 0;
+        activeCheckpoint = null;
+        for (Pearl pearl : pearls) pearl.banked = false;
         input.clearAll();
         events.clear(); // a restart is the caller's own doing: nothing to report
         respawn();
@@ -712,16 +835,27 @@ public final class World {
         return player.form() == Player.Form.WATER && overlapsAny(waterfalls);
     }
 
-    /** Return the player to the spawn point with cleared motion/medium state. */
+    /** Where the next life starts: the last checkpoint touched, or the spawn. */
+    public double respawnX() { return activeCheckpoint != null ? activeCheckpoint.standX : spawnX; }
+    public double respawnY() { return activeCheckpoint != null ? activeCheckpoint.standY : spawnY; }
+
+    /** Return the player to the respawn point with cleared motion/medium state. */
     private void respawn() {
         jumpBuffer = coyoteTimer = 0;
         dead = false;
         deathElapsed = 0;
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
-        for (Pearl pearl : pearls) pearl.collected = false; // a carried pearl is dropped
+        for (Pearl pearl : pearls) {
+            if (!pearl.banked) pearl.collected = false; // a carried pearl is dropped
+        }
         brokenBlocks.clear();
-        player.setX(spawnX);
-        player.setY(spawnY);
+        for (Wisp wisp : wisps) {
+            wisp.reform();
+            wisp.moveTo(clock);
+        }
+        for (Brazier b : braziers) b.reset(); // every life finds the switches as the level set them
+        player.setX(respawnX());
+        player.setY(respawnY());
         player.setVel(0, 0);
         player.setOnGround(false);
         player.setInWater(false);
@@ -734,6 +868,30 @@ public final class World {
         player.setSlamCooldown(0);
         player.setSlamReady(true);
         player.setFacing(1);
+        updateGates(true);
+        for (Gate g : gates) g.settle();
+    }
+
+    /**
+     * Open or shut each gate to match its braziers. A gate that should shut
+     * while the player is in it waits until they're clear. {@code quietly}:
+     * report nothing (a level being built, or a respawn).
+     */
+    private void updateGates(boolean quietly) {
+        for (Gate g : gates) {
+            boolean any = false, all = true, none = true;
+            for (Brazier b : braziers) {
+                if (!b.id.equals(g.id)) continue;
+                any = true;
+                if (b.lit()) none = false; else all = false;
+            }
+            boolean want = any && (g.opensWhenLit ? all : none);
+            if (want == g.open()) continue;
+            if (!want && Collision.intersects(player, g) && !quietly) continue; // don't crush the player
+            g.setOpen(want);
+            if (quietly) g.settle();
+            else events.add(new WorldEvent.GateMoved(g, want));
+        }
     }
 
     /**
@@ -745,7 +903,7 @@ public final class World {
         double prevBottom = player.bottom(); // feet before this substep (one-way platforms)
         player.moveBy(dx, dy);
 
-        for (Block b : blocks) {
+        for (Rect b : solids()) {
             Collision.Hit hit = Collision.resolve(player, b);
             if (!hit.collided) {
                 continue;
@@ -778,6 +936,16 @@ public final class World {
                 onPlatform = true;
             }
         }
+    }
+
+    /** Everything solid right now: the blocks and the shut gates. */
+    private List<Rect> solids() {
+        if (gates.isEmpty()) return Collections.unmodifiableList(blocks);
+        List<Rect> all = new ArrayList<>(blocks);
+        for (Gate g : gates) {
+            if (!g.open()) all.add(g);
+        }
+        return all;
     }
 
     /** @return true if the player overlaps a liquid their current form swims in. */

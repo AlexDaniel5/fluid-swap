@@ -27,7 +27,7 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-There are five levels. Finishing one shows a **Next Level** button; after the
+There are six levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
@@ -88,7 +88,7 @@ are too wide to jump or dash across, so you have to drop into them:
 3. **Lava pit.** Press **E** to become the fireball again and swim across.
 4. **Finish.** Jump up to the flag on the dry platform.
 
-**Level 5, "The Crucible"** (3600×1800), is the finale. Each stage combines
+**Level 5, "The Crucible"** (3600×1800), closes out the first five levels. Each stage combines
 two or more of the earlier mechanics:
 
 1. **Cracked lid over lava.** A wall to the sky blocks the spawn ledge. The
@@ -108,6 +108,30 @@ two or more of the earlier mechanics:
    fireball, swim it and burst out onto the flag platform 100 px up.
 
 Lava currents draw as yellow-hot flow lines.
+
+**Level 6, "The Ember Gallery"** (4600×1600), introduces braziers, gates and
+void wisps (see *Braziers & gates* and *Void wisps* below), one idea at a time:
+
+1. **The first gate.** A gate bars the spawn ledge. Its brazier is just in
+   front of it: press **E** for the fireball and touch the brazier to light
+   it. The gate lifts.
+2. **Lava, then a dark gate.** Swim a lava pit as the fireball. On the ledge
+   beyond, a lit brazier keeps a gate shut (its gem is ringed in black: it
+   opens when its brazier is *dark*). Press **E** for the water ball and
+   douse it.
+3. **The first void** (400 px, wider than a jump and a dash). A wisp hovers
+   low in it. Jump, **slam** onto it, and dash off the bounce to the far ledge.
+4. **The wide void** (640 px). Pop a hovering wisp, dash, then slam onto a
+   second wisp patrolling up and down, and dash off that one to the far ledge.
+5. **The flag's gate** needs both of its braziers lit. One is on the ledge.
+   The other is on a shelf 200 px up, above a jump's reach. As the fireball,
+   jump over the wisp hovering beside it, slam onto it, and bounce up to
+   the shelf.
+
+Each stage has a lantern after it. The level's pearl hangs above the
+patrolling wisp: only a pop at the very top of its path (a window of about a
+quarter-second) bounces you high enough, and you must rise straight up
+from it before dashing on.
 
 `CollisionTest` plays levels 2, 3, 4 and 5 with scripted routes. For level 2 it
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
@@ -147,7 +171,7 @@ dashing it never gets up the backflow.
 ./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, ... likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
-./run.sh test         # build + run the headless collision, audio and controls tests
+./run.sh test         # build + run the headless collision, audio, controls and feature tests
 ./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
 ./run.sh jar          # build dist/FluidSwap.jar, a single file to share and play
 ```
@@ -172,7 +196,7 @@ as usual. If the game can't start (no level files), it says so in a dialog,
 since a double-clicked JAR has no terminal.
 
 The **level-select menu** shows one numbered button per level. Press its number
-key (1–5, or the keypad) or click it. Levels are numbered 1–5 in the order
+key (1–6, or the keypad) or click it. Levels are numbered 1–6 in the order
 of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
@@ -183,18 +207,21 @@ Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main                # menu (add lvl1..lvl5 and/or --debug)
+java -cp out fluidswap.Main                # menu (add lvl1..lvl6 and/or --debug)
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
 java -cp out fluidswap.ControlsTest        # key rebinding tests
+java -cp out fluidswap.FeatureTest         # checkpoints, ghosts, enemies and the other newer systems
 ```
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
 climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
 **T** to ground slam, **E** to switch form, **Esc** (or **P**) to pause.
 Audio: **M** mute, **- / +** master volume, **[ / ]** effects volume (menu or
-in-game). These are the default gameplay keys; they can all be changed.
+in-game). **F11** toggles fullscreen (a borderless window covering the screen;
+the view adapts to any window size). These are the default gameplay keys; they
+can all be changed.
 
 **Rebinding keys.** Open **Controls** from the level select (the button in the
 corner, or **C**) or from the pause menu. Each action has three key slots.
@@ -243,6 +270,11 @@ rebuild them; fixed seeds make the output identical each time.
 | YOU DIED screen | a low bell toll as the title fades in (faded out on Retry) |
 | Respawn / level start | a soft upward shimmer |
 | Pearl picked up | a quick, high glassy sparkle |
+| Checkpoint lit | a soft breath of flame catching, then a warm two-note bell |
+| Wisp popped | a hollow rising "thoop", air rushing out and a glint |
+| Snuffed by a wisp | a cold, sinking exhale over a sour, beating hum |
+| Brazier lit / doused | a short flame "fwoomp" with crackles / a hiss of steam |
+| Gate moving | a stone grind ending in a heavy clank |
 | Level complete | a glassy chime run; the last level gets a longer fanfare |
 | Menus | a tick on hover, a two-note bell on select, ticks on volume changes |
 
@@ -254,9 +286,18 @@ global cap of 16 voices. After each step, `GameAudio` plays a sound for each of 
 `World`'s events (see [World events](#world-events)), just as the view spawns
 its particle effects from them. `World` itself has no audio code.
 
-**Settings.** The level-select menu has an audio row: master and effects
+**Music.** Each screen has its own background theme, generated live in the
+mixer (`Music.java`; no audio files). A theme is a slow chord progression on
+a soft pad and a sine bass, with celesta-like bells picking out an arpeggio
+through a dotted-eighth echo. **Menu** is sparse and still. **Palace** (water
+levels) is brighter. **Ember** (any level with lava) is a darker minor
+progression, a little quicker. Each theme comes from a fixed seed, so it always
+plays the same way. Changing screens crossfades over two seconds, pausing ducks
+the music by about 10 dB, and it costs a few percent of one core.
+
+**Settings.** The level-select menu has an audio row: master, effects and music
 volume (ten steps each, with -/+ buttons or click a segment) and a sound on/off
-button. The hotkeys above work in-game too, where a short message confirms
+button. Master scales everything; effects and music each scale their own part. The hotkeys above work in-game too, where a short message confirms
 the change, and the pause menu has the same row. Settings are saved as you
 change them (`Settings.java`, using Java's built-in `Preferences`: a small
 file under `~/.java/.userPrefs/fluidswap` on Linux and macOS, the registry on
@@ -289,6 +330,72 @@ Switching into the wrong liquid, even while already inside it, is fatal.
 When a switch right where you are would kill you, a dotted ring in the other
 form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
 (`World.formSwitchUnsafe()`).
+
+## Checkpoints
+
+Levels 2 to 5 have **checkpoint lanterns** (`checkpoint x y` in a level file):
+small gilded lanterns on marble posts, set on the safe ledges between stages.
+Level 5 has two. Walking or jumping past one **lights** it, with a warm chime,
+a fountain of gold motes and a `CHECKPOINT` toast. From then on:
+
+- **Every death respawns at its foot**, not at the level's spawn. That
+  includes the urchin's "YOU DIED" screen: **Retry** carries on from the last
+  lantern. Every life still starts as the water ball.
+- **A carried pearl is banked.** Bring a pearl to a lantern and it stays with
+  you through later deaths (the toast says `CHECKPOINT - PEARL SAFE`). You
+  still have to reach the flag with it.
+- Smashed `CRACKED` slabs are mended on every respawn, as before. The
+  lanterns stand past the slabs, so a mended slab never blocks the way back.
+
+**Restart level** (pause menu) puts every lantern out and drops even a
+banked pearl. The validator checks each checkpoint the way it checks the
+spawn: it must stand exactly on a block top, clear of terrain, hazards, pools
+and waterfalls.
+
+**Deaths.** The HUD counts deaths under the timer. The victory screen shows
+the count, or `DEATHLESS` in gold.
+
+## Braziers & gates
+
+A **brazier** (`brazier x y id [lit]`) is a gilded marble bowl on a short
+stand. The **fireball lights** it by touching it; the **water ball douses**
+it. Each brazier drives the **gates** (`gate x y w h id [unlit]`) that share
+its id: marble portcullises that are solid while shut and lift into their
+lintel when open.
+
+- A gate opens while **every** brazier with its id is lit. A gate marked
+  `unlit` is the reverse: it opens while **none** is lit. Its gem is ringed
+  in black so you can tell at a glance.
+- Braziers and their gates share a **gem colour** (one per id), so in a room
+  with several sets you can see which bowl drives which gate.
+- A gate **never shuts on the player**. If its braziers change while you
+  stand in the gateway, it waits until you're clear.
+- Every respawn puts the braziers back as the level file set them, and the
+  gates with them, the way smashed slabs are mended.
+- A shut gate is solid terrain in every way. A slam bounces off it rather
+  than breaking it.
+
+The validator checks that every brazier drives a gate, every gate has a
+brazier, braziers stand on a block top, and gates don't overlap blocks or
+sit on the spawn or a checkpoint.
+
+## Void wisps
+
+A **wisp** (`wisp x y` hovering, or `wisp x1 y1 x2 y2 period [phase]`
+patrolling) is a drifting knot of the void with two cold eyes and a smoke
+trail. It eases back and forth between its two points over `period` seconds
+(`phase`, 0..1, offsets where it starts).
+
+- **Touching it is fatal** (`Snuffed out by a wisp…`), and you respawn on
+  your own like after a fall.
+- A **slam landing on it from above pops it** instead. You bounce up a full
+  jump's height (`WISP_BOUNCE_SPEED`), and the bounce **refills the dash
+  and the slam**, so wisps can be chained across a void: slam, bounce,
+  dash, slam the next one.
+- A popped wisp reforms 2.5 s later (a ring of dots tightens where it will
+  appear), and on every respawn.
+- Wisps move on the world's own clock, so every attempt at a level plays out
+  the same way. That keeps ghosts honest and makes timing learnable.
 
 ## Hidden pearls
 
@@ -333,8 +440,11 @@ The view and the saved data:
 Every level is timed, for speedrunning. `World.levelTime` counts play time
 from the moment the level starts:
 - It stops when you land on the flag.
-- It keeps running through a death and respawn, so dying costs time.
-- **Restart level** (pause menu) and **Retry** (after an urchin) reset it to zero.
+- It keeps running through a death and respawn, so dying costs time. Every
+  death costs the same `DEATH_DURATION` (1 s): the "YOU DIED" screen after
+  an urchin waits for you, but the wait isn't timed.
+- **Restart level** (pause menu) resets it to zero. **Retry** (after an
+  urchin) doesn't: the run carries on from the last checkpoint.
 - Pausing and the hit-stop freezes don't count, since the timer only
   advances when the world steps.
 
@@ -351,6 +461,56 @@ level number, so after changing a level's layout its old best no longer
 compares like-for-like. To clear them all on Linux or macOS, delete
 `~/.java/.userPrefs/fluidswap` (this also resets the audio settings and
 found pearls).
+
+## Ghosts, splits & medals
+
+**Ghost.** Your fastest run of each level races you as a hollow,
+translucent orb in the form it was in, with a slowly turning ring of dots.
+It vanishes while that run was dead and fades out a moment after it reached
+the flag. The HUD shows its time (`GHOST 0:14.20`) next to the clock.
+`GHOST: ON/OFF` on the level select and pause menu hides it.
+
+- `Ghost.Recorder` samples the player 30 times per second of **level time**,
+  not real time, so pauses, hit-stop and the untimed "YOU DIED" wait don't
+  skew it. Playback looks up the sample at the current run's level time.
+- A run becomes the level's ghost if it's the first finish or faster than
+  the ghost. It's saved in `~/.fluidswap/ghosts/levelN.ghost` (about 5 bytes
+  per sample, so ~10 KB for a minute), or under `-Dfluidswap.home=<folder>`.
+- Each ghost carries a **fingerprint** of its level's layout: a CRC of the
+  level written out canonically, ignoring its name, par and comments. Edit
+  the layout and old ghosts are ignored instead of drifting through walls.
+
+**Splits.** The ghost remembers when it lit each checkpoint. Lighting one
+yourself shows how far ahead (`CHECKPOINT   -0.42`) or behind (`+1.05`)
+you are. The victory screen adds `GHOST -0.53` for the whole run.
+
+**Medals.** Each level file can give a `par` time. A best time at or under
+par earns **gold**, within 1.5× par **silver**, and any finish **bronze**.
+Medals show on the level buttons (top-left, with the pearl top-right), the
+menu counts `GOLD n/5`, and the HUD shows `PAR` beside `BEST`. The clock
+turns from ink to grey once a run goes past par. The victory screen names
+the medal, with a `!` when it's better than the level had.
+
+| Level | Par |
+|-------|-----|
+| 1 | 0:10.00 |
+| 2 | 0:15.00 |
+| 3 | 0:18.00 |
+| 4 | 0:14.00 |
+| 5 | 0:17.00 |
+
+The pars sit just under what the scripted test routes take, which wait on
+conditions a skilled player doesn't.
+
+## Options
+
+Under the audio row on both menus are three toggles, saved with the other
+settings:
+- **GHOST**: show the best-run ghost.
+- **SHAKE**: screen shake on big hits (off for motion sensitivity; the
+  hit-stop freezes stay).
+- **HINTS**: the two control and movement lines at the top of the HUD. Off
+  leaves only the level name, the form line and the timer block.
 
 ## Game feel
 
@@ -448,6 +608,7 @@ followed by numbers (px, with y pointing down), and `#` starts a comment:
 name      The Floating Pools        # shown in the HUD
 size      2800 1700                 # world width, height (the camera clamps to it)
 spawn     540 1080                  # the player's centre at the start of every life
+par       10                        # optional: the gold-medal time in seconds
 
 block     x y w h  solid|grass|cracked
 water     x y w h  [flowX flowY]    # still, or with a current (px/s)
@@ -458,9 +619,13 @@ hazard    x y w h                   # the pit
 urchin    x y body spine            # centre, shell radius, spine length
 finish    x y w h                   # the flag's trigger; a block top must lie inside it
 pearl     x y                       # centre of the hidden pearl
+checkpoint x y                      # a lantern; once lit, deaths respawn here (player centre)
+wisp      x y [x2 y2 period [phase]]  # a void wisp: hovering, or patrolling (round trip in s)
+brazier   x y id [lit]              # base centre on a block top; fire lights it, water douses it
+gate      x y w h id [unlit]        # solid until every brazier 'id' is lit (unlit: until none is)
 ```
 
-`name`, `size` and `spawn` appear once each. Everything else can appear any
+`name`, `size` and `spawn` appear once each, and `par` at most once. Everything else can appear any
 number of times, in any order. Plain text rather than JSON or a tile map:
 it needs no parser library, takes comments, diffs cleanly, and allows
 off-grid coordinates. The levels rely on those (a basin rim at 846, for example).
@@ -470,7 +635,8 @@ A level file is read every time its level starts, and is checked on load:
   type, a missing `spawn`) are reported as `levels/level3.txt:12: ...`.
 - **Layout problems** come from `LevelValidator`: a spawn inside a block or
   outside the world, overlapping blocks, a finish with nothing to stand on, a
-  waterfall that doesn't reach its pools, a buried pearl. Each one names the
+  waterfall that doesn't reach its pools, a buried pearl, a checkpoint that
+  isn't standing on a block top or is in terrain, a hazard or a liquid. Each one names the
   line it comes from.
 
 The game won't start a broken level. It stays on the menu, shows the
@@ -502,8 +668,9 @@ not move it.
 `world.events()` lists what happened during the most recent `step()` as small
 records from the sealed `WorldEvent` interface: `Jumped`, `Landed`,
 `Dashed`, `SlamStarted`, `SlamBounced`, `BlocksBroken`, `WaterExited`,
-`LiquidEntered`, `FormSwitched`, `PearlCollected`, `Died`, `Respawned` and
-`Finished`. Each record carries what a listener needs, such as where the splash is,
+`LiquidEntered`, `FormSwitched`, `PearlCollected`, `CheckpointReached`,
+`BrazierChanged`, `GateMoved`, `WispPopped`, `Died`,
+`Respawned` and `Finished`. Each record carries what a listener needs, such as where the splash is,
 what killed the player or the run's time. So the view (`GamePanel`, `Particles`, `Hud`) and
 `GameAudio` react to them without reading `World`'s internals. The list is
 cleared as each step begins. `restart()` reports nothing (the caller asked
@@ -522,7 +689,14 @@ instead of reading counters.
 | `Platform.java` | a one-way platform (swim up through, land on top) |
 | `Finish.java` | a non-solid goal trigger region (the flag) |
 | `Hazard.java` | a non-solid lethal trigger region (the pit) |
-| `Pearl.java` | a level's hidden collectible (dropped on death, counts at the flag) |
+| `Pearl.java` | a level's hidden collectible (dropped on death unless banked, counts at the flag) |
+| `Ghost.java` | a recorded run (positions over level time, checkpoint splits): recording, playback, file format |
+| `GhostStore.java` | each level's best ghost, in memory and in `~/.fluidswap/ghosts` |
+| `OptionToggles.java` | the GHOST / SHAKE / HINTS toggle row on the menus |
+| `Wisp.java` | a void wisp: patrols on the world clock; lethal, but a slam pops it for a bounce |
+| `Brazier.java` | an elemental switch: lit by the fireball, doused by the water ball |
+| `Gate.java` | a portcullis that is solid until its braziers open it |
+| `Checkpoint.java` | a lantern that, once touched, becomes the respawn point and banks a carried pearl |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
 | `WorldEvent.java` | what happened during a step (jumped, died, finished, ...), for the view and audio to react to |
@@ -544,10 +718,12 @@ instead of reading counters.
 | `Settings.java` | saves and restores the audio settings, key bindings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain |
 | `Sfx.java` | the list of sound effects and their mix settings |
-| `AudioManager.java` | loads and mixes sounds, volume/mute, graceful failure |
+| `AudioManager.java` | loads and mixes sounds and the music, volume/mute, graceful failure |
+| `Music.java` | the generated background music: three themes, crossfades |
 | `GameAudio.java` | turns world events into sounds, once per event |
 | `AudioTest.java` | headless audio tests: assets, mixer, every trigger over real level routes |
 | `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys, the Controls screen |
+| `FeatureTest.java` | headless tests for the newer systems (checkpoints, deaths, ...), including over the real level routes |
 | `tools/SfxGen.java` | synthesizes the `assets/sfx/*.wav` files |
 
 ## Finish stage

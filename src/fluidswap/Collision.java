@@ -35,7 +35,7 @@ public final class Collision {
      * Separate the player box from the block using the minimum translation
      * vector: push out along whichever axis has the smaller penetration.
      */
-    public static Hit resolve(Player p, Block b) {
+    public static Hit resolve(Player p, Rect b) {
         if (!intersects(p, b)) {
             return Hit.NONE;
         }

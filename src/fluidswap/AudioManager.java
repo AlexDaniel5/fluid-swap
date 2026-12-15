@@ -65,8 +65,15 @@ public final class AudioManager {
     // Settings (written from the UI thread, read by the mixer).
     private volatile int masterStep = 8;
     private volatile int sfxStep = VOLUME_STEPS;
+    private volatile int musicStep = 6;
     private volatile boolean muted;
-    private float outGain = -1; // smoothed output gain (mixer thread only)
+    private volatile boolean ducked; // music lowered (the game is paused)
+    private float outGain = -1;   // smoothed effects gain (mixer thread only)
+    private float musicOut = -1;  // smoothed music gain (mixer thread only)
+    private final Music music = new Music();
+    private float[] musicBuf = new float[BLOCK];
+    /** How far the music drops while ducked (about -10 dB). */
+    static final double DUCK = 0.32;
 
     private volatile boolean outputAvailable;
     // Something drains the voice list: an open output line, or a test calling
@@ -154,12 +161,30 @@ public final class AudioManager {
 
     public int masterStep() { return masterStep; }
     public int sfxStep() { return sfxStep; }
+    public int musicStep() { return musicStep; }
     public boolean muted() { return muted; }
     /** True once an output device was opened (false: the game runs silently). */
     public boolean outputAvailable() { return outputAvailable; }
 
     public void setMasterStep(int step) { masterStep = clampStep(step); }
     public void setSfxStep(int step) { sfxStep = clampStep(step); }
+    public void setMusicStep(int step) { musicStep = clampStep(step); }
+
+    /** Crossfade the background music to {@code theme} (NONE fades it out). */
+    public void playMusic(Music.Theme theme) { music.play(theme); }
+
+    /** The music theme asked for most recently. */
+    public Music.Theme musicTheme() { return music.theme(); }
+
+    /** Lower the music (while paused) or bring it back. */
+    public void duckMusic(boolean on) { ducked = on; }
+
+    /** The music's gain from the settings: master and music, squared like the effects. */
+    public double musicGain() {
+        if (muted) return 0;
+        double m = masterStep / (double) VOLUME_STEPS, s = musicStep / (double) VOLUME_STEPS;
+        return (m * m) * (s * s) * (ducked ? DUCK : 1);
+    }
     public void setMuted(boolean m) { muted = m; }
 
     private static int clampStep(int s) {
@@ -321,14 +346,23 @@ public final class AudioManager {
                 if (mixVoice(it.next(), out, frames)) it.remove();
             }
         }
+        // The music, rendered on its own so it has its own volume.
+        if (musicBuf.length < frames) musicBuf = new float[frames];
+        java.util.Arrays.fill(musicBuf, 0, frames, 0f);
+        music.render(musicBuf, frames);
         // Settings changes ramp across one block instead of jumping (no clicks).
         float target = (float) effectiveGain();
         float start = outGain < 0 ? target : outGain;
+        float mTarget = (float) musicGain();
+        float mStart = musicOut < 0 ? mTarget : musicOut;
         for (int i = 0; i < frames; i++) {
-            float g = start + (target - start) * (i + 1) / frames;
-            out[i] = softLimit(out[i] * g);
+            float k = (i + 1) / (float) frames;
+            float g = start + (target - start) * k;
+            float mg = mStart + (mTarget - mStart) * k;
+            out[i] = softLimit(out[i] * g + musicBuf[i] * mg);
         }
         outGain = target;
+        musicOut = mTarget;
     }
 
     /** Add one voice into the block; returns true when it has finished. */

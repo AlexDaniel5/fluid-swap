@@ -44,6 +44,22 @@ public sealed interface WorldEvent {
     /** Picked up a hidden pearl. */
     record PearlCollected(Pearl pearl) implements WorldEvent {}
 
+    /**
+     * Lit a checkpoint {@code time} seconds into the run (deaths now respawn
+     * there). {@code bankedPearl}: a carried pearl was banked by it. Touching
+     * the lit checkpoint again only reports when it banks a pearl.
+     */
+    record CheckpointReached(Checkpoint checkpoint, double time, boolean bankedPearl) implements WorldEvent {}
+
+    /** A brazier was lit (by the fireball) or doused (by the water ball). */
+    record BrazierChanged(Brazier brazier, boolean lit) implements WorldEvent {}
+
+    /** A gate opened or shut because its braziers changed. */
+    record GateMoved(Gate gate, boolean open) implements WorldEvent {}
+
+    /** A slam popped a void wisp at (x, y), bouncing the player. */
+    record WispPopped(double x, double y) implements WorldEvent {}
+
     /** Died at (x, y). */
     record Died(World.DeathCause cause, double x, double y) implements WorldEvent {}
 

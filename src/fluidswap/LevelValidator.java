@@ -76,6 +76,67 @@ public final class LevelValidator {
                 if (pearl.overlaps(h)) problems.add("pearl at " + where.apply(pearl) + " is inside a hazard at " + where.apply(h));
             }
         }
+        // Braziers and gates come in matching sets.
+        java.util.Set<String> brazierIds = new java.util.HashSet<>(), gateIds = new java.util.HashSet<>();
+        for (Brazier b : w.braziers()) brazierIds.add(b.id);
+        for (Gate g : w.gates()) gateIds.add(g.id);
+        for (Brazier b : w.braziers()) {
+            if (!gateIds.contains(b.id)) problems.add("brazier at " + where.apply(b) + " drives no gate (no gate has id '" + b.id + "')");
+            boolean standing = false;
+            for (Block k : w.blocks()) {
+                if (k.right() > b.left() && k.left() < b.right() && Math.abs(k.top() - b.bottom()) <= 1) standing = true;
+            }
+            if (!standing) problems.add("brazier at " + where.apply(b) + " is not standing on a block top");
+        }
+        for (Gate g : w.gates()) {
+            if (!brazierIds.contains(g.id)) problems.add("gate at " + where.apply(g) + " has no brazier (no brazier has id '" + g.id + "')");
+            for (Block k : w.blocks()) {
+                if (g.overlaps(k)) problems.add("gate at " + where.apply(g) + " overlaps a block at " + where.apply(k));
+            }
+            if (g.overlaps(sl, st, sr, sb)) problems.add("spawn is inside a gate at " + where.apply(g));
+            for (Checkpoint c : w.checkpoints()) {
+                if (g.overlaps(c.standX - r, c.standY - r, c.standX + r, c.standY + r)) {
+                    problems.add("checkpoint (" + (int) c.standX + "," + (int) c.standY + ")" + origin.apply(c)
+                            + " is inside a gate at " + where.apply(g));
+                }
+            }
+        }
+        // A wisp hovering on the spawn would kill on arrival.
+        for (Wisp wp : w.wisps()) {
+            double reach = Wisp.RADIUS + r + 40;
+            for (double k = 0; k <= 1.0; k += 0.05) {
+                double x = wp.x1 + (wp.x2 - wp.x1) * k, y = wp.y1 + (wp.y2 - wp.y1) * k;
+                if (Math.abs(x - w.spawnX()) < reach && Math.abs(y - w.spawnY()) < reach) {
+                    problems.add("wisp (" + (int) wp.x1 + "," + (int) wp.y1 + ")" + origin.apply(wp)
+                            + " passes within reach of the spawn");
+                    break;
+                }
+            }
+        }
+
+        // A checkpoint is a respawn point, so it must be as safe as the spawn:
+        // clear of terrain, hazards and liquids, standing on something.
+        for (Checkpoint c : w.checkpoints()) {
+            double cl = c.standX - r, ct = c.standY - r, cr = c.standX + r, cb = c.standY + r;
+            String at = "checkpoint (" + (int) c.standX + "," + (int) c.standY + ")" + origin.apply(c);
+            for (Block b : w.blocks()) {
+                if (b.overlaps(cl, ct, cr, cb)) problems.add(at + " is inside a block at " + where.apply(b));
+            }
+            for (Hazard h : w.hazards()) {
+                if (h.overlaps(cl, ct, cr, cb)) problems.add(at + " is inside a hazard at " + where.apply(h));
+            }
+            for (Water l : w.waters()) {
+                if (l.overlaps(cl, ct, cr, cb)) problems.add(at + " is in a pool at " + where.apply(l));
+            }
+            for (Waterfall f : w.waterfalls()) {
+                if (f.overlaps(cl, ct, cr, cb)) problems.add(at + " is in a waterfall at " + where.apply(f));
+            }
+            boolean standing = false;
+            for (Block b : w.blocks()) {
+                if (b.right() > cl && b.left() < cr && Math.abs(b.top() - cb) <= 1) standing = true;
+            }
+            if (!standing) problems.add(at + " is not standing on a block top (its y should be a block's top minus " + (int) r + ")");
+        }
         return problems;
     }
 

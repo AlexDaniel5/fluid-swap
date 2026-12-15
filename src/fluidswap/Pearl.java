@@ -11,8 +11,13 @@ public final class Pearl extends Rect {
 
     public static final double RADIUS = 12;
 
-    /** Picked up during this life (cleared on death and restart). */
+    /** Picked up during this life (cleared on death and restart, unless banked). */
     public boolean collected;
+    /**
+     * Carried to a lit {@link Checkpoint}: it now stays with the player through
+     * deaths (a restart still drops it).
+     */
+    public boolean banked;
 
     /** A pearl centred at ({@code cx}, {@code cy}). */
     public Pearl(double cx, double cy) {

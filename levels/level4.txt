@@ -9,6 +9,7 @@
 name  The Tempered Vault
 size  3600 1800
 spawn 280 980
+par   14                              # gold-medal time (s); silver within 1.5x
 
 block  160 1000 440 48 grass         # spawn ledge x[160..600]
 block  -40 0 40 1800 solid
@@ -41,6 +42,7 @@ pearl 1330 872
 # Pit B: water, x[1400..1880], between ledge B and ledge C.
 water 1400 1000 480 400
 block 1880 1000 360 48 grass         # ledge C x[1880..2240]
+checkpoint 2000 980               # lantern on ledge C, after the water pit
 
 # Pit C: lava, x[2240..2720], between ledge C and ledge D.
 lava  2240 1000 480 400

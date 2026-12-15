@@ -44,7 +44,7 @@ final class GameAudio {
         audio.play(Sfx.RESPAWN);
     }
 
-    /** The player chose Retry after an urchin death. */
+    /** The player chose Retry after an urchin death (or restarted the level). */
     void retried(World w) {
         audio.stop(Sfx.DIED_TOLL, 350); // don't let the toll ring over the new life
         reset(w);
@@ -113,6 +113,14 @@ final class GameAudio {
             audio.play(Sfx.BLOCK_BREAK); // several slabs in one smash: one crash
         } else if (e instanceof WorldEvent.PearlCollected) {
             audio.play(Sfx.PEARL_GET);
+        } else if (e instanceof WorldEvent.CheckpointReached) {
+            audio.play(Sfx.CHECKPOINT);
+        } else if (e instanceof WorldEvent.WispPopped) {
+            audio.play(Sfx.WISP_POP);
+        } else if (e instanceof WorldEvent.BrazierChanged b) {
+            audio.play(b.lit() ? Sfx.BRAZIER_LIGHT : Sfx.BRAZIER_DOUSE);
+        } else if (e instanceof WorldEvent.GateMoved) {
+            audio.play(Sfx.GATE_MOVE);
         } else if (e instanceof WorldEvent.SlamBounced b) {
             audio.play(b.inWater() ? Sfx.SLAM_IMPACT_WATER : Sfx.SLAM_IMPACT);
         } else if (e instanceof WorldEvent.WaterExited x) {
@@ -135,6 +143,7 @@ final class GameAudio {
                 case URCHIN -> audio.play(Sfx.DEATH_URCHIN);
                 case DOUSED -> audio.play(Sfx.DEATH_DOUSE);
                 case BOILED -> audio.play(Sfx.DEATH_BOIL);
+                case WISP -> audio.play(Sfx.DEATH_WISP);
                 default -> audio.play(Sfx.DEATH_PIT);
             }
         } else if (e instanceof WorldEvent.Respawned) {

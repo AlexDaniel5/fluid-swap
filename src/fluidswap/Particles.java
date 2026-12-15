@@ -39,7 +39,10 @@ final class Particles {
     private static final class Droplet {
         double x, y, vx, vy, life, maxLife, size;
         boolean smoke; // void wisp from a dash: no gravity, drifts and fades
+        int kind;      // for smoke: SMOKE_VOID, SMOKE_STEAM or SMOKE_EMBER
     }
+
+    private static final int SMOKE_VOID = 0, SMOKE_STEAM = 1, SMOKE_EMBER = 2;
 
     private final Random fx;
     private final List<Droplet> droplets = new ArrayList<>();
@@ -156,6 +159,69 @@ final class Particles {
         carryX = pl.centerX();
         carryY = pl.centerY();
         carryInit = true;
+    }
+
+    /** A popped wisp: void smoke bursting outward and a pale ring. */
+    void wispPop(WorldEvent.WispPopped e) {
+        for (int i = 0; i < 22; i++) {
+            double a = i * 2 * Math.PI / 22 + fx.nextDouble() * 0.3;
+            double sp = 120 + fx.nextDouble() * 200;
+            addSmoke(e.x(), e.y(), Math.cos(a) * sp, Math.sin(a) * sp, 0.3 + fx.nextDouble() * 0.35, SMOKE_VOID);
+        }
+        // An even ring of pale specks flying out where it burst.
+        for (int i = 0; i < 16; i++) {
+            double a = i * 2 * Math.PI / 16;
+            sparkles.add(new double[] {e.x(), e.y(), Math.cos(a) * 220, Math.sin(a) * 220, SPARKLE_LIFE * 0.5});
+        }
+    }
+
+    /** A brazier changed: embers leaping up when lit, a burst of steam when doused. */
+    void brazierChanged(WorldEvent.BrazierChanged e) {
+        Brazier b = e.brazier();
+        double x = b.centerX(), y = b.bottom() - 30;
+        for (int i = 0; i < (e.lit() ? 16 : 20); i++) {
+            double vx = (fx.nextDouble() - 0.5) * (e.lit() ? 120 : 200);
+            double vy = -(60 + fx.nextDouble() * (e.lit() ? 220 : 120));
+            addSmoke(x + (fx.nextDouble() - 0.5) * 20, y, vx, vy, 0.4 + fx.nextDouble() * 0.5,
+                    e.lit() ? SMOKE_EMBER : SMOKE_STEAM);
+        }
+    }
+
+    /** A gate moved: dust shaken from its lintel and foot. */
+    void gateDust(Gate g) {
+        for (int i = 0; i < 14; i++) {
+            boolean top = i % 2 == 0;
+            addSmoke(g.left() + fx.nextDouble() * g.width, top ? g.top() + 8 : g.bottom() - 4,
+                    (fx.nextDouble() - 0.5) * 80, top ? 20 + fx.nextDouble() * 40 : -(10 + fx.nextDouble() * 40),
+                    0.4 + fx.nextDouble() * 0.4, SMOKE_STEAM);
+        }
+    }
+
+    private void addSmoke(double x, double y, double vx, double vy, double life, int kind) {
+        Droplet d = new Droplet();
+        d.smoke = true;
+        d.kind = kind;
+        d.x = x;
+        d.y = y;
+        d.vx = vx;
+        d.vy = vy;
+        d.life = d.maxLife = life;
+        d.size = 1 + fx.nextInt(2);
+        droplets.add(d);
+    }
+
+    /**
+     * A lantern catching light: gold and white motes fountaining up out of its
+     * cage and settling back.
+     */
+    void checkpointLit(Checkpoint cp) {
+        double x = cp.standX, y = cp.groundY() - Renderer.LANTERN_FLAME_HEIGHT;
+        for (int i = 0; i < 22; i++) {
+            double a = -Math.PI / 2 + (fx.nextDouble() - 0.5) * 1.6;
+            double sp = 80 + fx.nextDouble() * 170;
+            sparkles.add(new double[] {x + (fx.nextDouble() - 0.5) * 8, y, Math.cos(a) * sp,
+                    Math.sin(a) * sp, SPARKLE_LIFE * (0.7 + fx.nextDouble() * 0.6)});
+        }
     }
 
     /**
@@ -378,7 +444,12 @@ final class Particles {
             if (d.smoke) {
                 int a = (int) (200 * Math.min(1.0, d.life / d.maxLife * 1.5));
                 int s = (int) d.size;
-                g.setColor(new Color(26, 22, 38, a));
+                Color c = switch (d.kind) {
+                    case SMOKE_STEAM -> new Color(236, 236, 244, a);
+                    case SMOKE_EMBER -> d.life / d.maxLife > 0.5 ? new Color(255, 214, 110, a) : new Color(228, 92, 26, a);
+                    default -> new Color(26, 22, 38, a);
+                };
+                g.setColor(c);
                 g.fillRect(gx(d.x), gx(d.y), s, s);
                 continue;
             }

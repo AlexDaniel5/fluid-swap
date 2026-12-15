@@ -52,7 +52,11 @@ public final class Level {
     /** Number of levels in the game (0 if no level files were found). */
     public static final int COUNT = countLevels();
 
-    private static final String[] NAMES = readNames();
+    private static final String[] NAMES = new String[COUNT];
+    private static final double[] PARS = new double[COUNT];
+    static {
+        readHeaders();
+    }
 
     /** The folder the levels are read from (it may not exist, or be inside the JAR). */
     public static Path dir() {
@@ -69,6 +73,11 @@ public final class Level {
         return NAMES[n];
     }
 
+    /** Level {@code n}'s (0-based) par time in seconds, as its file last said (0 if none). */
+    public static double par(int n) {
+        return PARS[n];
+    }
+
     /** Read, build and validate level {@code n} (0-based). */
     public static World build(int n) {
         return load(n).world();
@@ -81,7 +90,21 @@ public final class Level {
         }
         LevelFile.Loaded loaded = load(file(n));
         NAMES[n] = loaded.name();
+        PARS[n] = loaded.world().par();
         return loaded;
+    }
+
+    /**
+     * A fingerprint of a freshly built level's layout (everything but its
+     * name and par, written out canonically, so comments and spacing don't
+     * count). Ghosts recorded on another layout are ignored.
+     */
+    public static long fingerprint(World w) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        String text = LevelFile.format("", w).lines()
+                .filter(l -> !l.startsWith("par ")).reduce("", (a, b) -> a + b + "\n");
+        crc.update(text.getBytes(StandardCharsets.UTF_8));
+        return crc.getValue();
     }
 
     /** Read a level file and check its layout with {@link LevelValidator}. */
@@ -139,26 +162,34 @@ public final class Level {
         return n;
     }
 
-    /** Each file's name line, without parsing the rest (a broken level still gets a menu slot). */
-    private static String[] readNames() {
-        String[] names = new String[COUNT];
+    /**
+     * Each file's name and par lines, without parsing the rest (a broken
+     * level still gets a menu slot).
+     */
+    private static void readHeaders() {
         for (int i = 0; i < COUNT; i++) {
-            names[i] = "Level " + (i + 1);
+            NAMES[i] = "Level " + (i + 1);
             try {
                 for (String line : Files.readAllLines(file(i), StandardCharsets.UTF_8)) {
                     String s = line.strip();
+                    int hash = s.indexOf('#');
+                    if (hash >= 0) s = s.substring(0, hash).strip();
                     if (s.regionMatches(true, 0, "name", 0, 4) && s.length() > 4
                             && Character.isWhitespace(s.charAt(4))) {
-                        int hash = s.indexOf('#');
-                        String name = (hash >= 0 ? s.substring(4, hash) : s.substring(4)).strip();
-                        if (!name.isEmpty()) names[i] = name;
-                        break;
+                        String name = s.substring(4).strip();
+                        if (!name.isEmpty()) NAMES[i] = name;
+                    } else if (s.regionMatches(true, 0, "par", 0, 3) && s.length() > 3
+                            && Character.isWhitespace(s.charAt(3))) {
+                        try {
+                            PARS[i] = Math.max(0, Double.parseDouble(s.substring(3).strip()));
+                        } catch (NumberFormatException ignored) {
+                            // build() will report it properly
+                        }
                     }
                 }
             } catch (IOException ignored) {
                 // build() will report it properly
             }
         }
-        return names;
     }
 }

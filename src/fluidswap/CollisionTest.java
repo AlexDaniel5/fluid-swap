@@ -1828,7 +1828,7 @@ public final class CollisionTest {
     // --- level files -------------------------------------------------------
 
     private static void testLevelFilesLoad() {
-        check("five level files found (" + Level.COUNT + " in " + Level.dir() + ")", Level.COUNT == 5);
+        check("every level file found (" + Level.COUNT + " in " + Level.dir() + ")", Level.COUNT >= 5 && java.nio.file.Files.isRegularFile(Level.file(Level.COUNT - 1)));
         String[] names = {"The Floating Pools", "The Undertow", "The Sunken Stair",
                 "The Tempered Vault", "The Crucible"};
         for (int i = 0; i < Level.COUNT && i < names.length; i++) {

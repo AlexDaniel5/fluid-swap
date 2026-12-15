@@ -10,6 +10,7 @@
 name  The Floating Pools
 size  2800 1700
 spawn 540 1080                       # standing on the spawn bar
+par   10                              # gold-medal time (s); silver within 1.5x
 
 # Square 1 (spawn) x[300..780] y[900..1260]. The one-way bar runs through
 # its middle, so you can't sink past it: you progress by swimming up and out.

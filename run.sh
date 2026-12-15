@@ -3,7 +3,7 @@
 #   ./run.sh             -> compile + launch the game (level-select menu)
 #   ./run.sh lvl1        -> compile + launch straight into level 1 (lvl2, lvl3, ...)
 #   ./run.sh --debug     -> as above, with hitboxes drawn
-#   ./run.sh test        -> compile + run the headless collision, audio and controls tests
+#   ./run.sh test        -> compile + run the headless collision, audio, controls and feature tests
 #   ./run.sh jar         -> build dist/FluidSwap.jar: one file with the game, its levels
 #                           and sounds, playable with a double-click on any Java 17+
 set -e
@@ -28,6 +28,7 @@ if [ "$1" = "test" ]; then
   java -cp out fluidswap.CollisionTest
   java -cp out fluidswap.AudioTest
   java -cp out fluidswap.ControlsTest
+  java -cp out fluidswap.FeatureTest
 else
   java -cp out fluidswap.Main "$@"
 fi

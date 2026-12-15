@@ -50,6 +50,13 @@ public final class AudioTest {
         testLevel4RouteSounds();
         testLevel2RouteSounds();
         testLevel5RouteSounds();
+        testLevel6RouteSounds();
+        testMusicThemes();
+        testMusicIsDeterministic();
+        testMusicCrossfadeIsSmooth();
+        testMusicVolumes();
+        testMusicFadesToSilence();
+        testMusicIsCheap();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -504,6 +511,152 @@ public final class AudioTest {
         Rig pearl = route(() -> CollisionTest.playLevel5(5, true, true), true);
         check("level 5 pearl route: one pearl chime, two slabs broken",
                 pearl.n(Sfx.PEARL_GET) == 1 && pearl.n(Sfx.BLOCK_BREAK) == 2 && pearl.w.isFinished());
+    }
+
+    private static void testLevel6RouteSounds() {
+        Rig r = route(() -> FeatureTest.playLevel6(true, true, false), false);
+        System.out.println("        level 6 route sounds: " + r.plays);
+        check("level 6 route: three braziers lit and one doused, heard",
+                r.n(Sfx.BRAZIER_LIGHT) == 3 && r.n(Sfx.BRAZIER_DOUSE) == 1);
+        check("level 6 route: the gates heard moving", r.n(Sfx.GATE_MOVE) == 3);
+        check("level 6 route: four wisps popped", r.n(Sfx.WISP_POP) == 4);
+        check("level 6 route: three lanterns lit", r.n(Sfx.CHECKPOINT) == 3);
+        check("level 6 route: finished, no deaths heard", r.w.isFinished() && r.n(Sfx.LEVEL_COMPLETE) == 1
+                && r.n(Sfx.DEATH_WISP) + r.n(Sfx.DEATH_PIT) == 0);
+        Rig noSlam = route(() -> FeatureTest.playLevel6(true, false, false), false);
+        check("level 6 without slamming: snuffed by a wisp, heard", noSlam.n(Sfx.DEATH_WISP) == 1);
+    }
+
+    // ------------------------------------------------------------------ music
+
+    /** {@code seconds} of {@code m}'s output, in blocks like the mixer. */
+    private static float[] renderMusic(Music m, double seconds) {
+        int n = (int) (seconds * AudioManager.RATE);
+        float[] out = new float[n];
+        float[] block = new float[256];
+        for (int i = 0; i < n; i += 256) {
+            int len = Math.min(256, n - i);
+            java.util.Arrays.fill(block, 0f);
+            m.render(block, len);
+            System.arraycopy(block, 0, out, i, len);
+        }
+        return out;
+    }
+
+    private static double peak(float[] x, int from) {
+        double p = 0;
+        for (int i = from; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
+        return p;
+    }
+
+    private static double maxStep(float[] x) {
+        double d = 0;
+        for (int i = 1; i < x.length; i++) d = Math.max(d, Math.abs(x[i] - x[i - 1]));
+        return d;
+    }
+
+    private static void testMusicThemes() {
+        for (Music.Theme t : new Music.Theme[] {Music.Theme.MENU, Music.Theme.PALACE, Music.Theme.EMBER}) {
+            Music m = new Music();
+            m.play(t);
+            float[] x = renderMusic(m, 20);
+            boolean finite = true;
+            for (float v : x) finite &= Float.isFinite(v);
+            double pk = peak(x, 0), rms = 0;
+            for (float v : x) rms += v * v;
+            rms = Math.sqrt(rms / x.length);
+            check(t + " music plays (rms " + Math.round(rms * 1000) / 1000.0 + ", peak "
+                    + Math.round(pk * 100) / 100.0 + ") well under full scale",
+                    finite && rms > 0.01 && pk < 0.6);
+            check(t + " music has no clicks (largest step " + Math.round(maxStep(x) * 1000) / 1000.0 + ")",
+                    maxStep(x) < 0.08);
+        }
+    }
+
+    private static void testMusicIsDeterministic() {
+        Music a = new Music(), b = new Music();
+        a.play(Music.Theme.PALACE);
+        b.play(Music.Theme.PALACE);
+        check("a theme always plays the same way", java.util.Arrays.equals(renderMusic(a, 5), renderMusic(b, 5)));
+    }
+
+    private static void testMusicCrossfadeIsSmooth() {
+        Music m = new Music();
+        m.play(Music.Theme.MENU);
+        float[] first = renderMusic(m, 6);
+        m.play(Music.Theme.EMBER);
+        float[] after = renderMusic(m, 6);
+        float[] joined = new float[first.length + after.length];
+        System.arraycopy(first, 0, joined, 0, first.length);
+        System.arraycopy(after, 0, joined, first.length, after.length);
+        check("switching themes crossfades without a click", maxStep(joined) < 0.08);
+        check("asking for the playing theme again changes nothing", sameAfterReplay());
+    }
+
+    private static boolean sameAfterReplay() {
+        Music a = new Music(), b = new Music();
+        a.play(Music.Theme.PALACE);
+        b.play(Music.Theme.PALACE);
+        renderMusic(a, 1);
+        renderMusic(b, 1);
+        b.play(Music.Theme.PALACE);
+        return java.util.Arrays.equals(renderMusic(a, 2), renderMusic(b, 2));
+    }
+
+    private static double mixedPeak(AudioManager a, double seconds) {
+        float[] out = new float[256];
+        double p = 0;
+        for (int i = 0; i < seconds * AudioManager.RATE / 256; i++) {
+            a.mix(out, 256);
+            if (i * 256 > AudioManager.RATE) p = Math.max(p, peak(out, 0)); // after the first second
+        }
+        return p;
+    }
+
+    private static void testMusicVolumes() {
+        AudioManager a = AudioManager.offline(System::nanoTime);
+        a.setMasterStep(10);
+        a.setMusicStep(10);
+        a.playMusic(Music.Theme.PALACE);
+        double full = mixedPeak(a, 6);
+        check("music reaches the mix", full > 0.02);
+        a.setSfxStep(0);
+        double noSfx = mixedPeak(a, 4);
+        check("the effects volume doesn't touch the music", noSfx > 0.02);
+        a.setMusicStep(0);
+        check("music volume 0 silences it", mixedPeak(a, 2) == 0);
+        a.setMusicStep(10);
+        a.setMuted(true);
+        check("mute silences the music", mixedPeak(a, 2) == 0);
+        a.setMuted(false);
+        a.duckMusic(true);
+        check("ducking (paused) lowers the music's gain to " + AudioManager.DUCK,
+                Math.abs(a.musicGain() - AudioManager.DUCK) < 1e-9);
+        a.duckMusic(false);
+        check("and un-ducking brings it back", a.musicGain() == 1.0);
+        Settings st = Settings.memoryOnly();
+        st.saveFrom(a); // memory-only: nothing to save, but must not fail
+        check("the music theme is reported", a.musicTheme() == Music.Theme.PALACE);
+    }
+
+    private static void testMusicFadesToSilence() {
+        Music m = new Music();
+        m.play(Music.Theme.EMBER);
+        renderMusic(m, 4);
+        m.play(Music.Theme.NONE);
+        float[] tail = renderMusic(m, 3);
+        int start = (int) (2.1 * AudioManager.RATE);
+        check("NONE fades the music out to silence", peak(tail, start) == 0);
+    }
+
+    private static void testMusicIsCheap() {
+        Music m = new Music();
+        m.play(Music.Theme.PALACE);
+        renderMusic(m, 1); // warm up
+        long t0 = System.nanoTime();
+        renderMusic(m, 10);
+        double secs = (System.nanoTime() - t0) / 1e9;
+        check("ten seconds of music render in " + Math.round(secs * 1000) + " ms (well under real time)", secs < 1.5);
     }
 
     private static void testLevel2RouteSounds() {

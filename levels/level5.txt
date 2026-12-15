@@ -15,6 +15,7 @@
 name  The Crucible
 size  3600 1800
 spawn 280 980
+par   17                              # gold-medal time (s); silver within 1.5x
 
 block  160 1000 440 48 grass         # spawn ledge x[160..600]
 block  -40 0 40 1800 solid
@@ -40,6 +41,7 @@ lava  1800 640 160 560  0 -600
 block 1760 0 40 1000 solid           # left wall, full height
 block 1960 480 40 720 solid          # right wall
 block 1960 440 400 40 grass          # ledge D x[1960..2360]
+checkpoint 2060 420               # lantern on ledge D, after the geyser
 block 2000 480 360 920 solid         # under ledge D
 
 # 4. The waterfall curtain x[2360..2520], from a pool in the ceiling down
@@ -51,6 +53,7 @@ block 2320 0 40 240 solid            # ceiling pool's walls
 block 2520 0 40 240 solid
 block 2360 800 160 600 solid         # under the lower pool
 block 2520 440 380 40 grass          # ledge E x[2520..2900]
+checkpoint 2600 420               # lantern on ledge E, past the curtain
 block 2520 480 380 920 solid         # under ledge E
 
 # 5. The last lava pool x[2900..3380] y[440..800], too wide to jump.

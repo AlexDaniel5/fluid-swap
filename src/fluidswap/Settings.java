@@ -18,10 +18,29 @@ import java.util.prefs.Preferences;
 final class Settings {
     private static final String MASTER = "audio.master";
     private static final String SFX = "audio.sfx";
+    private static final String MUSIC = "audio.music";
     private static final String MUTED = "audio.muted";
     private static final String BEST = "best.lvl"; // + level number (1-based), in ms
     private static final String PEARL = "pearl.lvl"; // + level number (1-based)
     private static final String KEYS = "keys";
+    private static final String GHOST = "ghost.show";
+    private static final String SHAKE = "fx.shake";
+    private static final String HINTS = "hud.hints";
+
+    /** A medal for a level's best time against its par. */
+    enum Medal { NONE, BRONZE, SILVER, GOLD }
+
+    /** Silver is within this factor of par; gold is par or better; any finish is bronze. */
+    static final double SILVER_FACTOR = 1.5;
+
+    /** The medal a time earns against {@code par} (seconds; 0 = the level has no par). */
+    static Medal medal(double time, double par) {
+        if (time < 0) return Medal.NONE;
+        if (par <= 0) return Medal.BRONZE;
+        if (time <= par + 1e-9) return Medal.GOLD;
+        if (time <= par * SILVER_FACTOR + 1e-9) return Medal.SILVER;
+        return Medal.BRONZE;
+    }
 
     /** Best times in ms by 0-based level, so they work this session even without a store. */
     private final Map<Integer, Long> bestMs = new HashMap<>();
@@ -56,6 +75,7 @@ final class Settings {
         try {
             audio.setMasterStep(prefs.getInt(MASTER, audio.masterStep()));
             audio.setSfxStep(prefs.getInt(SFX, audio.sfxStep()));
+            audio.setMusicStep(prefs.getInt(MUSIC, audio.musicStep()));
             audio.setMuted(prefs.getBoolean(MUTED, audio.muted()));
         } catch (RuntimeException e) {
             warn();
@@ -68,6 +88,7 @@ final class Settings {
         try {
             prefs.putInt(MASTER, audio.masterStep());
             prefs.putInt(SFX, audio.sfxStep());
+            prefs.putInt(MUSIC, audio.musicStep());
             prefs.putBoolean(MUTED, audio.muted());
             prefs.flush();
         } catch (Exception e) {
@@ -93,6 +114,61 @@ final class Settings {
         if (prefs == null) return;
         try {
             if (keymap.isDefault()) prefs.remove(KEYS); else prefs.put(KEYS, keymap.encode());
+            prefs.flush();
+        } catch (Exception e) {
+            warn();
+        }
+    }
+
+    /** Whether the best-run ghost is shown (on by default). */
+    boolean ghostShown() {
+        return getBool(GHOST, true);
+    }
+
+    void setGhostShown(boolean on) {
+        putBool(GHOST, on);
+    }
+
+    /** Whether hits shake the screen (on by default). */
+    boolean screenShake() {
+        return getBool(SHAKE, true);
+    }
+
+    void setScreenShake(boolean on) {
+        putBool(SHAKE, on);
+    }
+
+    /** Whether the HUD shows the control and movement lines (on by default). */
+    boolean controlHints() {
+        return getBool(HINTS, true);
+    }
+
+    void setControlHints(boolean on) {
+        putBool(HINTS, on);
+    }
+
+    // Toggles: kept in memory too, so they work this session without a store.
+    private final Map<String, Boolean> toggles = new HashMap<>();
+
+    private boolean getBool(String key, boolean def) {
+        Boolean v = toggles.get(key);
+        if (v == null && prefs != null) {
+            try {
+                v = prefs.getBoolean(key, def);
+            } catch (RuntimeException e) {
+                warn();
+            }
+        }
+        if (v == null) v = def;
+        toggles.put(key, v);
+        return v;
+    }
+
+    private void putBool(String key, boolean on) {
+        toggles.put(key, on);
+        if (prefs == null) return;
+        try {
+            prefs.putBoolean(key, on);
             prefs.flush();
         } catch (Exception e) {
             warn();

@@ -52,6 +52,14 @@ public enum Sfx {
     LEVEL_COMPLETE("level_complete", 1, 0.75, 0, 500, 1),
     ALL_COMPLETE("all_complete", 1, 0.8, 0, 500, 1),
     PEARL_GET("pearl_get", 1, 0.7, 0, 300, 1),
+    CHECKPOINT("checkpoint", 1, 0.6, 0, 300, 1),
+
+    // Wisps, braziers and gates
+    WISP_POP("wisp_pop", 1, 0.6, 0.06, 60, 2),
+    DEATH_WISP("death_wisp", 1, 0.6, 0, 300, 1),
+    BRAZIER_LIGHT("brazier_light", 1, 0.45, 0.05, 120, 2),
+    BRAZIER_DOUSE("brazier_douse", 1, 0.45, 0.05, 120, 2),
+    GATE_MOVE("gate_move", 1, 0.5, 0.05, 120, 2),
 
     // Interface
     UI_HOVER("ui_hover", 1, 0.22, 0.02, 40, 2),

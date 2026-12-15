@@ -12,6 +12,7 @@
 name  The Undertow
 size  4000 1800
 spawn 220 680
+par   15                              # gold-medal time (s); silver within 1.5x
 
 block  100 700 300 48 grass          # spawn ledge x[100..400]
 block  -40 0 40 1800 solid
@@ -37,6 +38,7 @@ water 1800 540 160 500  0 -600       # geyser: flows up
 block 1760 0 40 760 solid            # left wall, full height
 block 1960 380 40 660 solid          # right wall
 block 1960 340 300 40 grass          # ledge x[1960..2260]
+checkpoint 2080 320               # lantern on the ledge after the geyser
 
 # 3. Backflow: water x[2260..3300] y[420..620] flowing left, open to the sky
 # only over x[2260..2400]. Its roof is walled off at the start.

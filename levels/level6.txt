@@ -1,0 +1,65 @@
+# Level 6: the brazier-and-wisp level. Braziers drive gates (the fireball
+# lights a brazier, the water ball douses it), and void wisps can be popped
+# with a slam to bounce off them.
+#
+# A. The first gate opens when its brazier is lit: become the fireball.
+# B. A lava pit, then a gate that opens when its brazier goes dark: become
+#    the water ball and douse it.
+# C. A void too wide to jump and dash, with one wisp hovering in it: jump,
+#    slam onto it, bounce, dash on.
+# D. A wider void and two wisps, the second patrolling up and down.
+# E. The flag's gate needs both of its braziers lit; one sits on a high
+#    shelf reached by bouncing off a wisp hovering beside the ledge.
+#
+# Format: see src/fluidswap/LevelFile.java. Units are px, y points down.
+
+name  The Ember Gallery
+size  4600 1600
+spawn 220 980
+par   20
+
+block  -40 0 40 1600 solid
+block  4600 0 40 1600 solid
+hazard 0 1400 4600 200
+
+# A. Spawn ledge x[100..1000], the first brazier and its gate.
+block   100 1000 900 48 grass
+block   0 1048 1000 352 solid            # under the ledge
+brazier 560 1000 a
+block   800 0 40 760 solid               # the wall above the gate
+gate    800 760 40 240 a
+
+# B. A lava pit x[1000..1480], then ledge B x[1480..2000] with a lit brazier
+#    and the gate that opens when it goes dark.
+lava    1000 1000 480 400
+block   1000 1400 480 60 solid           # the pit's floor
+block   1480 1000 520 48 grass           # ledge B
+block   1480 1048 520 352 solid
+checkpoint 1560 980
+brazier 1720 1000 b lit
+block   1900 0 40 760 solid
+gate    1900 760 40 240 b unlit
+
+# C. The first void x[2000..2400], one wisp hovering low in it.
+wisp    2130 1090
+block   2400 1000 400 48 grass           # ledge C x[2400..2800]
+block   2400 1048 400 352 solid
+checkpoint 2480 980
+
+# D. The wide void x[2800..3440]: a hovering wisp, then one patrolling.
+wisp    2930 1090
+wisp    3200 1000 3200 1160 2.4
+pearl   3200 805                         # only a pop at the top of its path reaches it
+block   3440 1000 1160 48 grass          # ledge D x[3440..4600]
+block   3440 1048 1160 352 solid
+checkpoint 3520 980
+
+# E. The flag's gate: both 'e' braziers lit. One on the ledge, one on the
+#    shelf x[3960..4120] (200 px up), reached off the wisp beside it.
+brazier 3760 1000 e
+wisp    3880 920
+block   3960 800 160 40 grass
+brazier 4040 800 e
+block   4200 0 40 760 solid
+gate    4200 760 40 240 e
+finish  4340 900 160 110

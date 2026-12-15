@@ -44,6 +44,9 @@ final class Renderer {
     // draw slightly outside their bounds (blades, glows) don't pop at the edge.
     private static final int CULL_MARGIN = 32;
 
+    /** How far above the ground a checkpoint lantern's flame burns (world px). */
+    static final double LANTERN_FLAME_HEIGHT = 76;
+
     private static final Color SKY_TOP      = new Color(246, 245, 250);
     private static final Color SKY_BOTTOM   = new Color(204, 202, 220);
     private static final Color SPIRE_FAR    = new Color(226, 224, 236);
@@ -102,10 +105,11 @@ final class Renderer {
 
     /**
      * The whole scene as the camera sees it. {@code foundBefore} draws the
-     * level's pearl as a ghost (found on an earlier run).
+     * level's pearl as a ghost (found on an earlier run); {@code ghost} is
+     * where the best run's ghost orb is, or null for none.
      */
     void paintWorld(Graphics2D g2, int viewW, int viewH, World world, Camera camera,
-                    Particles particles, boolean foundBefore, long frame) {
+                    Particles particles, boolean foundBefore, Ghost.Pose ghost, long frame) {
         this.world = world;
         this.frame = frame;
         BufferedImage cv = canvasFor(viewW, viewH);
@@ -139,6 +143,12 @@ final class Renderer {
         for (Hazard h : world.hazards()) {
             if (h.overlaps(vl, vt, vr, vb)) drawHazard(c, h);
         }
+        for (Gate gt : world.gates()) {
+            if (gt.overlaps(vl, vt, vr, vb)) drawGate(c, gt);
+        }
+        for (Brazier bz : world.braziers()) {
+            if (bz.overlaps(vl, vt - 40, vr, vb)) drawBrazier(c, bz);
+        }
         for (Platform pf : world.platforms()) {
             if (pf.right() < vl || pf.left() > vr || pf.top() < vt || pf.top() > vb) continue;
             drawPlatform(c, pf);
@@ -147,6 +157,9 @@ final class Renderer {
             double o = u.outerRadius();
             if (u.x + o < vl || u.x - o > vr || u.y + o < vt || u.y - o > vb) continue;
             drawUrchin(c, u);
+        }
+        for (Checkpoint cp : world.checkpoints()) {
+            if (cp.overlaps(vl, vt, vr, vb)) drawCheckpoint(c, cp, cp == world.activeCheckpoint());
         }
         for (Finish gf : world.finishes()) {
             if (gf.overlaps(vl, vt, vr, vb)) drawFinish(c, gf);
@@ -160,7 +173,14 @@ final class Renderer {
             }
         }
 
+        for (Wisp ws : world.wisps()) {
+            double o = Wisp.RADIUS + 24;
+            if (ws.x() + o < vl || ws.x() - o > vr || ws.y() + o < vt || ws.y() - o > vb) continue;
+            drawWisp(c, ws);
+        }
+
         Player p = world.player;
+        if (ghost != null && ghost.shown()) drawGhostOrb(c, ghost, p.radius());
         particles.drawShocks(c);
         particles.drawGhosts(c, p);
         if (!world.isDead()) {
@@ -633,6 +653,31 @@ final class Renderer {
     }
 
     /**
+     * The best run's ghost: a hollow, translucent orb in its form's colour
+     * with a faint dotted halo, so it reads as "not you" at a glance.
+     */
+    private void drawGhostOrb(Graphics2D g, Ghost.Pose ghost, double radius) {
+        double cx = ghost.x() / PX, cy = ghost.y() / PX, r = radius / PX;
+        Color edge = ghost.fire() ? FIRE_EDGE : WATER_EDGE;
+        Color body = ghost.fire() ? FIRE_BODY : WATER_BODY;
+        g.setColor(withAlpha(edge, 110));
+        blob(g, cx, cy, r, r);
+        g.setColor(withAlpha(body, 60));
+        blob(g, cx, cy, r - 1, r - 1);
+        g.setColor(withAlpha(Color.WHITE, 120));
+        int ix = (int) Math.floor(cx), iy = (int) Math.floor(cy), ir = (int) Math.round(r);
+        g.fillRect(ix - ir / 2 - 1, iy - ir / 2 - 1, 2, 1);
+        // A slowly turning ring of dots just outside it.
+        g.setColor(withAlpha(edge, 90));
+        double spin = -frame * 0.02;
+        for (int i = 0; i < 10; i++) {
+            double a = spin + i * 2 * Math.PI / 10;
+            g.fillRect((int) Math.floor(cx + Math.cos(a) * (r + 1.5)),
+                    (int) Math.floor(cy + Math.sin(a) * (r + 1.5)), 1, 1);
+        }
+    }
+
+    /**
      * A pearl at grid position (cx, cy): a gold-rimmed, pearly orb with a
      * glint, at opacity {@code alpha}. {@code twinkle} adds a slow rotating
      * sparkle around it, so a pearl left in the level catches the eye.
@@ -869,6 +914,239 @@ final class Renderer {
         g.fillRect(poleX + 3, fy + fh, fw - 2, 1);
     }
 
+    /**
+     * A checkpoint: a slender marble post carrying a little gilded lantern.
+     * Dark until touched; lit, a pale spirit flame burns in its cage and a
+     * soft halo breathes around it.
+     */
+    private void drawCheckpoint(Graphics2D g, Checkpoint cp, boolean lit) {
+        int cx = gx(cp.standX);
+        int baseY = gx(cp.groundY());
+        int lanternY = gx(cp.groundY() - LANTERN_FLAME_HEIGHT); // flame centre
+        if (lit) {
+            int a = 50 + (int) (26 * Math.sin(frame * 0.08));
+            g.setColor(new Color(255, 240, 190, a));
+            disc(g, cx + 0.5, lanternY, 7.5);
+            g.setColor(new Color(255, 248, 220, a + 30));
+            disc(g, cx + 0.5, lanternY, 4.5);
+        }
+        // Plinth.
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 3, baseY - 3, 8, 3);
+        g.setColor(MARBLE_HI);
+        g.fillRect(cx - 2, baseY - 3, 6, 1);
+        g.setColor(MARBLE_MID);
+        g.fillRect(cx - 2, baseY - 2, 6, 1);
+        // Post.
+        int postTop = lanternY + 4;
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 1, postTop, 3, baseY - 3 - postTop);
+        g.setColor(MARBLE_HI);
+        g.fillRect(cx, postTop, 1, baseY - 3 - postTop);
+        // Lantern cage: gold frame, a roof and a finial.
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 3, lanternY - 4, 7, 9);
+        g.setColor(lit ? GOLD : GOLD_DARK);
+        g.fillRect(cx - 2, lanternY - 3, 5, 7);
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 2, lanternY - 6, 5, 2);   // roof
+        g.fillRect(cx, lanternY - 8, 1, 2);       // finial
+        g.setColor(lit ? GOLD : MARBLE_SHADE);
+        g.fillRect(cx, lanternY - 9, 1, 1);
+        // The glass: dark when unlit; lit, a flickering pale flame.
+        if (lit) {
+            g.setColor(new Color(255, 250, 232));
+            g.fillRect(cx - 1, lanternY - 2, 3, 5);
+            int flick = (int) ((frame / 5) % 3) - 1;
+            g.setColor(new Color(255, 214, 120));
+            g.fillRect(cx, lanternY - 2 + (flick == 0 ? 0 : 1), 1, 2);
+            g.setColor(Color.WHITE);
+            g.fillRect(cx + (flick > 0 ? 1 : 0), lanternY + 1, 1, 1);
+        } else {
+            g.setColor(VOID_EDGE);
+            g.fillRect(cx - 1, lanternY - 2, 3, 5);
+            g.setColor(MARBLE_SHADE);
+            g.fillRect(cx - 1, lanternY - 2, 1, 1); // a glint on the cold glass
+        }
+    }
+
+    // ------------------------------------------------- wisps, braziers, gates
+
+    /** The gem colour shared by a brazier and the gates it drives (one per id). */
+    static Color idColor(String id) {
+        Color[] gems = {
+            new Color(196, 70, 86),   // garnet
+            new Color(70, 150, 120),  // jade
+            new Color(110, 96, 200),  // amethyst
+            new Color(214, 150, 40),  // amber
+            new Color(60, 130, 200),  // sapphire
+        };
+        return gems[Math.floorMod(id.hashCode(), gems.length)];
+    }
+
+    /**
+     * A void wisp: a ragged knot of darkness with a pale rim, two cold eyes
+     * that look where it's heading, and wisps of smoke trailing behind. A
+     * popped wisp shows only a faint ring where it will reform, tightening
+     * as the moment approaches.
+     */
+    private void drawWisp(Graphics2D g, Wisp w) {
+        double cx = w.x() / PX, cy = w.y() / PX, r = Wisp.RADIUS / PX;
+        if (w.popped()) {
+            double k = 1 - w.reformIn() / Wisp.REFORM_TIME; // 0 just popped .. 1 reforming
+            if (k < 0.4) return;
+            int dots = 8;
+            double rr = r + (1 - k) * 6;
+            g.setColor(withAlpha(VOID_EDGE, (int) (60 + 140 * k)));
+            for (int i = 0; i < dots; i++) {
+                double a = frame * 0.05 + i * 2 * Math.PI / dots;
+                g.fillRect((int) Math.floor(cx + Math.cos(a) * rr), (int) Math.floor(cy + Math.sin(a) * rr), 1, 1);
+            }
+            return;
+        }
+        // Heading, from where it will be a moment from now (for the eyes and trail).
+        double dx = 0, dy = 0;
+        if (w.period > 0) {
+            double t = world.clock() / w.period + w.phase;
+            double s = Math.sin(2 * Math.PI * t);
+            dx = (w.x2 - w.x1) * s;
+            dy = (w.y2 - w.y1) * s;
+            double len = Math.hypot(dx, dy);
+            if (len > 1e-6) { dx /= len; dy /= len; }
+        }
+        // Trailing smoke.
+        for (int i = 1; i <= 4; i++) {
+            double tx = cx - dx * i * 2.2 + Math.sin(frame * 0.1 + i) * 0.6;
+            double ty = cy - dy * i * 2.2 + Math.cos(frame * 0.12 + i) * 0.6 - (dx == 0 && dy == 0 ? i * 1.5 : 0);
+            g.setColor(withAlpha(VOID_EDGE, 150 - i * 30));
+            disc(g, tx, ty, Math.max(0.8, r * (0.7 - i * 0.12)));
+        }
+        // Ragged body: a disc whose edge flickers.
+        g.setColor(VOID_EDGE);
+        for (int i = 0; i < 10; i++) {
+            double a = i * 2 * Math.PI / 10 + frame * 0.03;
+            double rr = r + 0.6 + 0.8 * Math.sin(frame * 0.2 + i * 1.7);
+            g.fillRect((int) Math.floor(cx + Math.cos(a) * rr), (int) Math.floor(cy + Math.sin(a) * rr), 1, 1);
+        }
+        g.setColor(OUTLINE);
+        disc(g, cx, cy, r + 0.3);
+        g.setColor(VOID);
+        disc(g, cx, cy, r - 0.4);
+        g.setColor(VOID_EDGE);
+        disc(g, cx - 0.8, cy - 0.8, r - 1.8);
+        // Eyes, glancing the way it moves; a blink now and then.
+        if ((frame + (long) (w.x1 * 7)) % 200 >= 6) {
+            int ex = (int) Math.floor(cx + dx * 1.2), ey = (int) Math.floor(cy + dy * 1.2);
+            g.setColor(new Color(236, 232, 255));
+            g.fillRect(ex - 2, ey - 1, 1, 2);
+            g.fillRect(ex + 1, ey - 1, 1, 2);
+        }
+    }
+
+    /**
+     * A brazier: a gilded marble bowl on a short stand with a gem in its
+     * id's colour. Lit, flames lick up from it; dark, a thread of smoke.
+     */
+    private void drawBrazier(Graphics2D g, Brazier b) {
+        int cx = gx(b.centerX()), base = gx(b.bottom());
+        int bowlY = base - 7; // bowl rim row
+        if (b.lit()) {
+            int a = 60 + (int) (30 * Math.sin(frame * 0.09 + b.x));
+            g.setColor(new Color(255, 190, 90, a));
+            disc(g, cx + 0.5, bowlY - 3, 7);
+        }
+        // Foot and stem.
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 3, base - 2, 8, 2);
+        g.fillRect(cx - 1, base - 6, 4, 4);
+        g.setColor(MARBLE_HI);
+        g.fillRect(cx - 2, base - 2, 6, 1);
+        g.fillRect(cx, base - 6, 2, 4);
+        // Bowl.
+        g.setColor(OUTLINE);
+        g.fillRect(cx - 5, bowlY - 1, 12, 4);
+        g.fillRect(cx - 4, bowlY + 3, 10, 1);
+        g.setColor(MARBLE_HI);
+        g.fillRect(cx - 4, bowlY, 10, 2);
+        g.setColor(GOLD);
+        g.fillRect(cx - 4, bowlY + 2, 10, 1);
+        // The gem that names its gates.
+        g.setColor(idColor(b.id));
+        g.fillRect(cx, bowlY, 2, 2);
+        g.setColor(Color.WHITE);
+        g.fillRect(cx, bowlY, 1, 1);
+        if (b.lit()) {
+            // Three flame tongues, flickering at different rates.
+            for (int i = 0; i < 3; i++) {
+                int fx = cx - 3 + i * 3;
+                int h = 4 + (int) Math.round(2.2 * Math.sin(frame * (0.21 + i * 0.07) + i * 2.1)) + (i == 1 ? 2 : 0);
+                g.setColor(new Color(228, 92, 26));
+                g.fillRect(fx, bowlY - h, 2, h);
+                g.setColor(new Color(255, 196, 70));
+                g.fillRect(fx, bowlY - h + 2, 1, Math.max(1, h - 2));
+                g.setColor(new Color(255, 246, 190));
+                g.fillRect(fx, bowlY - 1, 2, 1);
+            }
+        } else {
+            // A thread of smoke curling up from cold embers.
+            g.setColor(VOID_EDGE);
+            g.fillRect(cx - 3, bowlY - 1, 8, 1);
+            for (int k = 0; k < 4; k++) {
+                int sx = cx + (int) Math.round(Math.sin(frame * 0.05 + k * 0.9) * 1.2);
+                g.setColor(withAlpha(MARBLE_SHADE, 160 - k * 35));
+                g.fillRect(sx, bowlY - 3 - k * 2, 1, 1);
+            }
+        }
+    }
+
+    /**
+     * A gate: a gilded lintel with marble bars beneath it and a gem in its
+     * id's colour. Opening, the bars rise into the lintel; a gate that opens
+     * when its braziers go dark has its gem ringed in black.
+     */
+    private void drawGate(Graphics2D g, Gate gt) {
+        int x0 = gx(gt.left()), x1 = gx(gt.right()), y0 = gx(gt.top()), y1 = gx(gt.bottom());
+        int w = x1 - x0, h = y1 - y0;
+        int lintel = 3;
+        int barsBottom = y1 - (int) Math.round((h - lintel) * gt.lift());
+        // Bars, every 3 px, with a crossbar every 8 rows.
+        if (barsBottom > y0 + lintel) {
+            for (int x = x0 + 1; x < x1 - 1; x += 3) {
+                g.setColor(OUTLINE);
+                g.fillRect(x, y0 + lintel, 2, barsBottom - y0 - lintel);
+                g.setColor(MARBLE_HI);
+                g.fillRect(x, y0 + lintel, 1, barsBottom - y0 - lintel);
+            }
+            for (int y = y0 + lintel + 6; y < barsBottom - 2; y += 8) {
+                g.setColor(OUTLINE);
+                g.fillRect(x0, y, w, 2);
+                g.setColor(GOLD_DARK);
+                g.fillRect(x0 + 1, y, w - 2, 1);
+            }
+            // Spiked foot of the bars.
+            g.setColor(OUTLINE);
+            for (int x = x0 + 1; x < x1 - 1; x += 3) g.fillRect(x, barsBottom, 2, 1);
+        }
+        // Lintel.
+        g.setColor(OUTLINE);
+        g.fillRect(x0 - 1, y0, w + 2, lintel + 1);
+        g.setColor(MARBLE_HI);
+        g.fillRect(x0, y0, w, 1);
+        g.setColor(GOLD);
+        g.fillRect(x0, y0 + 1, w, 1);
+        g.setColor(MARBLE_MID);
+        g.fillRect(x0, y0 + 2, w, 1);
+        int gemX = x0 + w / 2 - 1;
+        g.setColor(gt.opensWhenLit ? OUTLINE : VOID);
+        g.fillRect(gemX - 1, y0, 4, 3);
+        g.setColor(idColor(gt.id));
+        g.fillRect(gemX, y0 + 1, 2, 1);
+        if (!gt.opensWhenLit) {
+            g.setColor(VOID);
+            g.fillRect(gemX, y0 + 1, 1, 1);
+        }
+    }
+
     // ---------------------------------------------------------------- debug
 
     /**
@@ -891,6 +1169,9 @@ final class Renderer {
         rects.addAll(world.finishes());
         rects.addAll(world.platforms());
         rects.addAll(world.pearls());
+        rects.addAll(world.checkpoints());
+        rects.addAll(world.braziers());
+        rects.addAll(world.gates());
         for (Rect r : rects) {
             if (r.right() < vl || r.left() > vr || r.bottom() < vt || r.top() > vb) continue;
             int x = (int) Math.round(r.x), y = (int) Math.round(r.y);
@@ -900,6 +1181,11 @@ final class Renderer {
             } else {
                 d.drawRect(x, y, w - 1, h - 1);
             }
+        }
+        for (Wisp ws : world.wisps()) {
+            if (ws.popped()) continue;
+            int s = (int) Math.round(2 * Wisp.RADIUS);
+            d.drawOval((int) Math.round(ws.x() - Wisp.RADIUS), (int) Math.round(ws.y() - Wisp.RADIUS), s, s);
         }
         for (Urchin u : world.urchins()) {
             double r = u.hitRadius();

@@ -40,8 +40,22 @@ final class Hud {
     private static final double DIED_BUTTON_DELAY = 0.9;
     private static final double TOAST_TIME = 1.4;
 
-    /** How a finished run went, for the victory screen. */
-    record RunResult(double time, double prevBest, boolean newBest, boolean withPearl, boolean firstPearl) {}
+    /**
+     * How a finished run went, for the victory screen: its medal (and whether
+     * that's better than the level had), and how far ahead of (negative) or
+     * behind the best ghost it was (NaN with no ghost).
+     */
+    record RunResult(double time, double prevBest, boolean newBest, boolean withPearl, boolean firstPearl,
+                     Settings.Medal medal, boolean medalUpgrade, double vsGhost) {}
+
+    /** A time difference as a split: "-0.42" ahead, "+1.05" behind. */
+    static String delta(double seconds) {
+        long cs = Math.round(Math.abs(seconds) * 100);
+        String sign = seconds < 0 && cs > 0 ? "-" : "+";
+        return cs >= 6000
+                ? sign + String.format("%d:%02d.%02d", cs / 6000, (cs / 100) % 60, cs % 100)
+                : sign + String.format("%d.%02d", cs / 100, cs % 100);
+    }
 
     private String toast;
     private double toastTime;
@@ -118,7 +132,7 @@ final class Hud {
 
     /** Draw the HUD or the screen the level is on, then any toast. */
     void paint(Graphics2D g2, int viewW, int viewH, World world, int levelIndex, boolean lastLevel,
-               Settings settings) {
+               Settings settings, Ghost ghost) {
         if (world.isFinished()) {
             drawVictory(g2, viewW, viewH, world, levelIndex, lastLevel);
         } else if (world.isDead() && world.killedByEnemy()) {
@@ -128,7 +142,13 @@ final class Hud {
             int a = (int) Math.min(210, (world.deathElapsed() / World.DEATH_DURATION) * 230);
             g2.setColor(withAlpha(VOID, a));
             g2.fillRect(0, 0, viewW, viewH);
-            pixelText(g2, "Lost to the depths…", viewW / 2, viewH / 2, 12, 3,
+            String epitaph = switch (world.deathCause()) {
+                case DOUSED -> "Doused…";
+                case BOILED -> "Boiled away…";
+                case WISP -> "Snuffed out by a wisp…";
+                default -> "Lost to the depths…";
+            };
+            pixelText(g2, epitaph, viewW / 2, viewH / 2, 12, 3,
                     withAlpha(MARBLE_HI, Math.min(255, a + 40)), null, true);
         } else {
             if (respawnFade > 0) {
@@ -136,14 +156,28 @@ final class Hud {
                 g2.setColor(withAlpha(VOID, a));
                 g2.fillRect(0, 0, viewW, viewH);
             }
-            drawStatus(g2, viewW, world, levelIndex, settings);
+            drawStatus(g2, viewW, world, levelIndex, settings, ghost);
         }
         drawToast(g2, viewW);
     }
 
-    /** The control line, the movement status, the level and form, and the timer. */
-    private void drawStatus(Graphics2D g2, int viewW, World world, int levelIndex, Settings settings) {
+    /**
+     * The control line, the movement status, the level and form, and the
+     * timer. With the HINTS option off, only the level, form and timer.
+     */
+    private void drawStatus(Graphics2D g2, int viewW, World world, int levelIndex, Settings settings,
+                            Ghost ghost) {
         Player p = world.player;
+        String form = p.form() == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
+        String formKey = keymap.names(Keymap.Action.FORM, "/");
+        String swap = world.formSwitchUnsafe() ? "[" + formKey + ": UNSAFE here]" : "[" + formKey + " to switch]";
+        if (!settings.controlHints()) {
+            pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex),
+                    12, 22, 9, 2, HUD_INK, MARBLE_HI, false);
+            pixelText(g2, "Form: " + form + "  " + swap, 12, 44, 9, 2, HUD_INK, MARBLE_HI, false);
+            drawTimer(g2, viewW, world, levelIndex, settings, ghost);
+            return;
+        }
         String medium = switch (p.medium()) {
             case WATERFALL -> "WATERFALL (climb)";
             case WATER -> "WATER (fast)";
@@ -167,30 +201,42 @@ final class Hud {
         pixelText(g2, "Medium: " + medium + "   speed=" + (int) world.activeMoveSpeed()
                 + "   dash: " + dash + "   slam: " + slam,
                 12, 44, 9, 2, HUD_INK, MARBLE_HI, false);
-        String form = p.form() == Player.Form.FIRE ? "FIRE (lava-proof)" : "WATER (water-proof)";
-        String formKey = keymap.names(Keymap.Action.FORM, "/");
-        String swap = world.formSwitchUnsafe() ? "[" + formKey + ": UNSAFE here]" : "[" + formKey + " to switch]";
         pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
                 + "   Form: " + form + "  " + swap,
                 12, 66, 9, 2, HUD_INK, MARBLE_HI, false);
-        drawTimer(g2, viewW, world, levelIndex, settings);
+        drawTimer(g2, viewW, world, levelIndex, settings, ghost);
     }
 
-    /** The running level timer and this level's best, right-aligned under the controls line. */
-    private void drawTimer(Graphics2D g2, int viewW, World world, int levelIndex, Settings settings) {
+    /**
+     * The running level timer, this level's best and par, the pearl and the
+     * deaths, right-aligned under the controls line. While the run is still
+     * inside par the time is ink; past par it greys.
+     */
+    private void drawTimer(Graphics2D g2, int viewW, World world, int levelIndex, Settings settings,
+                           Ghost ghost) {
         String time = Settings.formatTime(world.levelTime());
         String best = "BEST " + Settings.formatTime(settings.bestTime(levelIndex));
+        if (world.par() > 0) best = "PAR " + Settings.formatTime(world.par()) + "   " + best;
         int bestW = pixelTextWidth(best, 9, 2);
         // Fixed-width slot for the time so the digits don't jiggle the layout.
         int timeW = pixelTextWidth("00:00.00", 14, 2);
         int right = viewW - 16;
         pixelText(g2, best, right - bestW, 66, 9, 2, HUD_INK, MARBLE_HI, false);
-        pixelText(g2, time, right - timeW, 48, 14, 2, INK, MARBLE_HI, false);
+        boolean underPar = world.par() <= 0 || world.levelTime() <= world.par();
+        pixelText(g2, time, right - timeW, 48, 14, 2, underPar ? INK : HUD_INK, MARBLE_HI, false);
+        if (ghost != null && settings.ghostShown()) {
+            String g = "GHOST " + Settings.formatTime(ghost.time());
+            pixelText(g2, g, right - timeW - pixelTextWidth(g, 9, 2) - 12, 44, 9, 2,
+                    new Color(150, 146, 176), MARBLE_HI, false);
+        }
         String pearl = world.carryingPearl() ? "PEARL: CARRYING"
                 : settings.pearlFound(levelIndex) ? "PEARL: FOUND" : "PEARL: ?";
         int pw = pixelTextWidth(pearl, 9, 2);
         pixelText(g2, pearl, right - pw, 88, 9, 2,
                 world.carryingPearl() ? GOLD_DARK : HUD_INK, MARBLE_HI, false);
+        String deaths = "DEATHS " + world.deaths();
+        int dw = pixelTextWidth(deaths, 9, 2);
+        pixelText(g2, deaths, right - dw, 110, 9, 2, HUD_INK, MARBLE_HI, false);
     }
 
     /** The toast, fading out at the end. */
@@ -215,22 +261,47 @@ final class Hud {
                 withAlpha(GOLD, (int) (appear * 255)), true);
 
         // The run's time, and either NEW BEST! or the best it was up against.
-        RunResult r = result != null ? result : new RunResult(world.levelTime(), -1, false, false, false);
+        RunResult r = result != null ? result : new RunResult(world.levelTime(), -1, false, false, false,
+                Settings.Medal.NONE, false, Double.NaN);
         String time = "TIME " + Settings.formatTime(r.time());
         String sub = r.newBest()
                 ? (r.prevBest() < 0 ? "FIRST CLEAR - BEST SET" : "NEW BEST!  (was " + Settings.formatTime(r.prevBest()) + ")")
                 : "BEST " + Settings.formatTime(r.prevBest()) + "   (+" + Settings.formatTime(r.time() - r.prevBest()) + ")";
+        if (!Double.isNaN(r.vsGhost())) {
+            sub += "   GHOST " + delta(r.vsGhost());
+        }
         pixelText(g2, time, viewW / 2, ty + 44, 12, 2,
                 withAlpha(INK, (int) (appear * 255)),
                 withAlpha(MARBLE_HI, (int) (appear * 255)), true);
         pixelText(g2, sub, viewW / 2, ty + 72, 9, 2,
                 withAlpha(r.newBest() ? GOLD_DARK : new Color(110, 104, 136), (int) (appear * 255)),
                 withAlpha(MARBLE_HI, (int) (appear * 255)), true);
-        int btnY = ty + 96;
+        int deaths = world.deaths();
+        String deathLine = deaths == 0 ? "DEATHLESS" : deaths == 1 ? "1 DEATH" : deaths + " DEATHS";
+        pixelText(g2, deathLine, viewW / 2, ty + 98, 9, 2,
+                withAlpha(deaths == 0 ? GOLD_DARK : new Color(110, 104, 136), (int) (appear * 255)),
+                withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+        int line = ty + 126;
+        if (r.medal() != Settings.Medal.NONE && world.par() > 0) {
+            String m = switch (r.medal()) {
+                case GOLD -> "GOLD";
+                case SILVER -> "SILVER";
+                default -> "BRONZE";
+            };
+            String medalLine = m + " MEDAL" + (r.medalUpgrade() ? "!" : "")
+                    + "   (par " + Settings.formatTime(world.par()) + ")";
+            int mw = pixelTextWidth(medalLine, 9, 2);
+            if (appear >= 1) Menu.drawMedal(g2, viewW / 2 - mw / 2 - 20, line - 8, r.medal());
+            pixelText(g2, medalLine, viewW / 2 + 12, line, 9, 2,
+                    withAlpha(r.medal() == Settings.Medal.GOLD ? GOLD_DARK : new Color(110, 104, 136),
+                            (int) (appear * 255)), withAlpha(MARBLE_HI, (int) (appear * 255)), true);
+            line += 28;
+        }
+        int btnY = line - 4;
         if (r.withPearl()) {
-            pixelText(g2, r.firstPearl() ? "HIDDEN PEARL FOUND!" : "PEARL CARRIED HOME", viewW / 2, ty + 100, 10, 2,
+            pixelText(g2, r.firstPearl() ? "HIDDEN PEARL FOUND!" : "PEARL CARRIED HOME", viewW / 2, line, 10, 2,
                     withAlpha(GOLD_DARK, (int) (appear * 255)), withAlpha(MARBLE_HI, (int) (appear * 255)), true);
-            btnY = ty + 120;
+            btnY = line + 20;
         }
 
         double btnAppear = Math.max(0, Math.min(1.0, (world.finishElapsed() - 0.3) / 0.3));
@@ -257,7 +328,10 @@ final class Hud {
                 withAlpha(MARBLE_SHADE, (int) (appear * 230)), null, true);
 
         double btnAppear = Math.max(0, Math.min(1.0, (e - DIED_BUTTON_DELAY + 0.3) / 0.3));
-        drawButton(g2, "Retry", viewW, viewH, ty + 64, btnAppear, buttonReady(world),
+        String where = world.activeCheckpoint() != null ? "back at the last lantern" : "back at the start";
+        pixelText(g2, "Retry: " + where + ". The clock keeps running.", viewW / 2, ty + 64, 8, 2,
+                withAlpha(MARBLE_SHADE, (int) (btnAppear * 200)), null, true);
+        drawButton(g2, "Retry", viewW, viewH, ty + 84, btnAppear, buttonReady(world),
                 VOID_EDGE, new Color(78, 72, 102), MARBLE_HI, MARBLE_SHADE, MARBLE_SHADE);
     }
 

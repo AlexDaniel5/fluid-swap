@@ -72,6 +72,12 @@ public final class GamePanel extends JPanel {
     private final Menu menu;
     private final ControlsScreen controls;
 
+    // Speedrun ghosts: the best run of this level (on this layout) races the
+    // player, and this run is recorded in case it beats it.
+    private final GhostStore ghosts = GhostStore.open();
+    private Ghost bestGhost;
+    private Ghost.Recorder recorder;
+
     public GamePanel(int levelIndex) {
         this(levelIndex, false);
     }
@@ -104,14 +110,20 @@ public final class GamePanel extends JPanel {
         settings.loadInto(keymap);
         gameAudio = new GameAudio(audio);
         audioControls = new AudioControls(audio, settings);
-        menu = new Menu(audio, settings, audioControls);
+        menu = new Menu(audio, settings, audioControls, OptionToggles.standard(audio, settings));
         controls = new ControlsScreen(keymap, settings, audio);
+        startRecording();
         if (!inMenu) {
             gameAudio.levelStarted(world);
         }
+        updateMusic();
 
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_F11) {
+                    toggleFullscreen();
+                    return;
+                }
                 onKey(e.getKeyCode());
             }
             @Override public void keyReleased(KeyEvent e) {
@@ -144,9 +156,11 @@ public final class GamePanel extends JPanel {
                         audio.play(Sfx.UI_SELECT);
                         loadLevel(n);
                     }
+                    menu.takeOptionChange();
                 } else if (paused) {
                     int item = menu.clickPause(e.getPoint());
                     if (item >= 0) choosePause(item);
+                    menu.takeOptionChange();
                 } else if (hud.buttonAt(e.getPoint(), world)) {
                     playAgain();
                 }
@@ -248,6 +262,30 @@ public final class GamePanel extends JPanel {
         input.key(c, true, world.input());
     }
 
+    /**
+     * F11: switch the window between a borderless window filling the screen
+     * and its normal size. The view already adapts to any window size.
+     */
+    private void toggleFullscreen() {
+        if (!(javax.swing.SwingUtilities.getWindowAncestor(this) instanceof javax.swing.JFrame frame)) return;
+        boolean full = !frame.isUndecorated();
+        java.awt.Rectangle before = frame.getBounds();
+        frame.dispose(); // decoration can only change while not displayable
+        frame.setUndecorated(full);
+        if (full) {
+            windowedBounds = before;
+            frame.setBounds(frame.getGraphicsConfiguration().getBounds());
+        } else if (windowedBounds != null) {
+            frame.setBounds(windowedBounds);
+        }
+        frame.setVisible(true);
+        requestFocusInWindow();
+        input.releaseMovement();
+        audio.play(Sfx.UI_TOGGLE);
+    }
+
+    private java.awt.Rectangle windowedBounds;
+
     private void handCursor(boolean hand) {
         setCursor(Cursor.getPredefinedCursor(hand ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
     }
@@ -273,6 +311,7 @@ public final class GamePanel extends JPanel {
         } else {
             gameAudio.resumed();
         }
+        audio.duckMusic(on);
         repaint();
     }
 
@@ -305,6 +344,7 @@ public final class GamePanel extends JPanel {
                 gameAudio.leftGameplay();
                 audio.stop(Sfx.DIED_TOLL, 350);
                 inMenu = true;
+                updateMusic();
                 menu.clearHover();
                 setCursor(Cursor.getDefaultCursor());
             }
@@ -319,22 +359,56 @@ public final class GamePanel extends JPanel {
 
     /**
      * The overlay button: after a win, load the next level (or go back to
-     * level 1 after the last one); after an enemy death, retry this level.
+     * level 1 after the last one); after an enemy death, carry on from the
+     * last checkpoint (the run, its timer and deaths, goes on).
      */
     private void playAgain() {
         audio.play(Sfx.UI_SELECT);
         if (world.isFinished()) {
             loadLevel(lastLevel() ? 0 : levelIndex + 1);
         } else {
-            restartLevel();
+            world.retry();
+            input.clear();
+            particles.clear();
+            camera.reset();
+            hitStop = 0;
+            hud.fadeIn();
+            gameAudio.retried(world);
         }
+    }
+
+    /**
+     * The music for what's on screen: the menu theme on the level select;
+     * in a level, the ember theme if it has lava, the palace theme otherwise.
+     */
+    private void updateMusic() {
+        Music.Theme theme;
+        if (inMenu) {
+            theme = Music.Theme.MENU;
+        } else {
+            boolean lava = world.waters().stream().anyMatch(w -> w.kind == Water.Kind.LAVA);
+            theme = lava ? Music.Theme.EMBER : Music.Theme.PALACE;
+        }
+        audio.playMusic(theme);
     }
 
     /** Start the current level over from its spawn. */
     private void restartLevel() {
         world.restart();
         resetRunState();
+        startRecording();
         gameAudio.retried(world);
+    }
+
+    /**
+     * A fresh run of the current world: record it, and race the best ghost
+     * recorded on this layout (if any). Call right after the world is built
+     * or restarted, before anything is smashed.
+     */
+    private void startRecording() {
+        long fp = Level.fingerprint(world);
+        recorder = new Ghost.Recorder(fp, world.checkpoints().size());
+        bestGhost = ghosts.best(levelIndex, fp);
     }
 
     /**
@@ -350,16 +424,20 @@ public final class GamePanel extends JPanel {
             if (!inMenu) {
                 inMenu = true;
                 gameAudio.leftGameplay();
+                updateMusic();
             }
             return;
         }
         loadError = null;
         levelIndex = idx;
         world = next;
+        inMenu = false;
+        updateMusic();
         renderer.forgetLevel();
         inMenu = false;
         menu.clearHover();
         resetRunState();
+        startRecording();
         gameAudio.levelStarted(world);
     }
 
@@ -373,6 +451,7 @@ public final class GamePanel extends JPanel {
             world = next;
             renderer.forgetLevel();
             resetRunState();
+            startRecording();
             gameAudio.levelStarted(world);
             showToast("RELOADED " + Level.file(levelIndex).getFileName());
         } catch (RuntimeException e) {
@@ -418,6 +497,7 @@ public final class GamePanel extends JPanel {
         }
         input.applyTo(world.input());
         world.step(dt);
+        recorder.sample(world);
         for (WorldEvent e : world.events()) {
             onEvent(e);
         }
@@ -450,11 +530,27 @@ public final class GamePanel extends JPanel {
             particles.pearlPickup(pc.pearl());
             hitStop = Math.max(hitStop, 0.04);
             showToast("PEARL! CARRY IT TO THE FLAG");
+        } else if (e instanceof WorldEvent.CheckpointReached cr) {
+            int idx = world.checkpoints().indexOf(cr.checkpoint());
+            recorder.split(idx, cr.time());
+            particles.checkpointLit(cr.checkpoint());
+            String toast = cr.bankedPearl() ? "CHECKPOINT - PEARL SAFE" : "CHECKPOINT";
+            double split = bestGhost != null ? bestGhost.split(idx) : Double.NaN;
+            if (!Double.isNaN(split)) toast += "   " + Hud.delta(cr.time() - split);
+            showToast(toast);
+        } else if (e instanceof WorldEvent.WispPopped wp) {
+            particles.wispPop(wp);
+            impact(0.04, 4, 0.18);
+        } else if (e instanceof WorldEvent.BrazierChanged bc) {
+            particles.brazierChanged(bc);
+        } else if (e instanceof WorldEvent.GateMoved gm) {
+            particles.gateDust(gm.gate());
+            shake(2, 0.2);
         } else if (e instanceof WorldEvent.WaterExited x) {
             particles.waterExit(x, r);
         } else if (e instanceof WorldEvent.Died d) {
             if (d.cause() == World.DeathCause.PIT) {
-                camera.shake(4, 0.25); // a fall into the void: just a shudder
+                shake(4, 0.25); // a fall into the void: just a shudder
             } else {
                 impact(0.10, 9, 0.35); // pricked, doused or boiled: a sharp hit
             }
@@ -462,16 +558,26 @@ public final class GamePanel extends JPanel {
             hud.fadeIn(); // back at the spawn: fade in from dark
         } else if (e instanceof WorldEvent.Finished f) {
             double prevBest = settings.bestTime(levelIndex);
+            Settings.Medal before = Settings.medal(prevBest, world.par());
             boolean newBest = settings.recordTime(levelIndex, f.time());
             boolean firstPearl = f.withPearl() && settings.recordPearl(levelIndex);
-            hud.finished(new Hud.RunResult(f.time(), prevBest, newBest, f.withPearl(), firstPearl));
+            Settings.Medal medal = Settings.medal(f.time(), world.par());
+            double vsGhost = bestGhost != null ? f.time() - bestGhost.time() : Double.NaN;
+            ghosts.offer(levelIndex, recorder.finish(world, f.time()));
+            hud.finished(new Hud.RunResult(f.time(), prevBest, newBest, f.withPearl(), firstPearl,
+                    medal, medal.compareTo(before) > 0, vsGhost));
         }
     }
 
     /** A big hit: freeze for {@code stop} seconds and shake the camera. */
     private void impact(double stop, double mag, double dur) {
         hitStop = Math.max(hitStop, stop);
-        camera.shake(mag, dur);
+        shake(mag, dur);
+    }
+
+    /** Shake the camera, unless the player has turned screen shake off. */
+    private void shake(double mag, double dur) {
+        if (settings.screenShake()) camera.shake(mag, dur);
     }
 
     // ----------------------------------------------------------------- paint
@@ -499,12 +605,14 @@ public final class GamePanel extends JPanel {
             }
             return;
         }
+        Ghost.Pose ghost = bestGhost != null && settings.ghostShown() && !world.isFinished()
+                ? bestGhost.at(world.levelTime()) : null;
         renderer.paintWorld(g2, viewW, viewH, world, camera, particles,
-                settings.pearlFound(levelIndex), frame);
+                settings.pearlFound(levelIndex), ghost, frame);
         if (showHitboxes) {
             renderer.paintHitboxes(g2, world, camera, viewW, viewH);
         }
-        hud.paint(g2, viewW, viewH, world, levelIndex, lastLevel(), settings);
+        hud.paint(g2, viewW, viewH, world, levelIndex, lastLevel(), settings, bestGhost);
         if (paused && controlsOpen) {
             controls.paint(g2, viewW, viewH, true);
         } else if (paused) {

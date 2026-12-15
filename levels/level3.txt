@@ -12,6 +12,7 @@
 name  The Sunken Stair
 size  3600 1800
 spawn 280 980
+par   18                              # gold-medal time (s); silver within 1.5x
 
 # 1. Spawn ledge and the dash gap.
 block  160 1000 400 48 grass         # spawn ledge x[160..560]
@@ -44,6 +45,7 @@ urchin 1720 1482 18 14
 
 # 4. Ledge above the cistern's right wall, with an urchin to hop.
 block  1900 1100 340 48 grass        # x[1900..2240]
+checkpoint 1960 1080              # lantern on the urchin ledge, out of the cistern
 urchin 2090 1082 18 14
 
 # 5. Two floating pools (each on a one-way floor) joined by a waterfall.

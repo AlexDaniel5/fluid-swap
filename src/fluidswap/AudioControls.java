@@ -24,24 +24,24 @@ import java.awt.event.KeyEvent;
  */
 final class AudioControls {
 
-    // Control ids: the buttons, and each bar's segments as BAR + index.
-    private static final int MASTER_DOWN = 0, MASTER_UP = 1, SFX_DOWN = 2, SFX_UP = 3, MUTE = 4,
-            MASTER_BAR = 10, SFX_BAR = 20;
+    // Control ids: each bar's -/+ buttons, the mute button, and each bar's
+    // segments as BAR_BASE * (bar + 1) + index.
+    private static final int MASTER = 0, SFX = 1, MUSIC = 2, BARS = 3;
+    private static final int MUTE = 2 * BARS, BAR_BASE = 10;
+    private static final String[] LABELS = {"MASTER", "EFFECTS", "MUSIC"};
 
     private final AudioManager audio;
     private final Settings settings;
-    private final Rectangle[] buttons = new Rectangle[5];
-    private final Rectangle[] masterSegs = new Rectangle[AudioManager.VOLUME_STEPS];
-    private final Rectangle[] sfxSegs = new Rectangle[AudioManager.VOLUME_STEPS];
+    private final Rectangle[] buttons = new Rectangle[2 * BARS + 1]; // down/up per bar, then mute
+    private final Rectangle[][] segs = new Rectangle[BARS][AudioManager.VOLUME_STEPS];
     private int hover = -1;
 
     AudioControls(AudioManager audio, Settings settings) {
         this.audio = audio;
         this.settings = settings;
         for (int i = 0; i < buttons.length; i++) buttons[i] = new Rectangle();
-        for (int i = 0; i < masterSegs.length; i++) {
-            masterSegs[i] = new Rectangle();
-            sfxSegs[i] = new Rectangle();
+        for (Rectangle[] bar : segs) {
+            for (int i = 0; i < bar.length; i++) bar[i] = new Rectangle();
         }
     }
 
@@ -79,31 +79,57 @@ final class AudioControls {
     String hotkey(int code) {
         return switch (code) {
             case KeyEvent.VK_M -> apply(MUTE);
-            case KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> apply(MASTER_DOWN);
-            case KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> apply(MASTER_UP);
-            case KeyEvent.VK_OPEN_BRACKET -> apply(SFX_DOWN);
-            case KeyEvent.VK_CLOSE_BRACKET -> apply(SFX_UP);
+            case KeyEvent.VK_MINUS, KeyEvent.VK_SUBTRACT -> apply(down(MASTER));
+            case KeyEvent.VK_EQUALS, KeyEvent.VK_PLUS, KeyEvent.VK_ADD -> apply(up(MASTER));
+            case KeyEvent.VK_OPEN_BRACKET -> apply(down(SFX));
+            case KeyEvent.VK_CLOSE_BRACKET -> apply(up(SFX));
             default -> null;
         };
     }
 
-    /** The control under {@code p} (an id, bar segments as BAR + index), or -1. */
+    private static int down(int bar) { return 2 * bar; }
+    private static int up(int bar) { return 2 * bar + 1; }
+    private static int seg(int bar, int i) { return BAR_BASE * (bar + 1) + i; }
+
+    /** The control under {@code p} (an id), or -1. */
     private int at(Point p) {
         for (int i = 0; i < buttons.length; i++) {
             if (buttons[i].contains(p)) return i;
         }
-        for (int i = 0; i < masterSegs.length; i++) {
-            if (masterSegs[i].contains(p)) return MASTER_BAR + i;
-            if (sfxSegs[i].contains(p)) return SFX_BAR + i;
+        for (int b = 0; b < BARS; b++) {
+            for (int i = 0; i < segs[b].length; i++) {
+                if (segs[b][i].contains(p)) return seg(b, i);
+            }
         }
         return -1;
     }
 
     /** Collapse a bar segment id to its bar, so the whole bar is one control. */
     private static int group(int id) {
-        if (id >= SFX_BAR) return SFX_BAR;
-        if (id >= MASTER_BAR) return MASTER_BAR;
-        return id;
+        return id >= BAR_BASE ? id / BAR_BASE * BAR_BASE : id;
+    }
+
+    /** Which bar a control belongs to, or -1 (mute). */
+    private static int barOf(int id) {
+        if (id >= BAR_BASE) return id / BAR_BASE - 1;
+        if (id == MUTE) return -1;
+        return id / 2;
+    }
+
+    private int step(int bar) {
+        return switch (bar) {
+            case MASTER -> audio.masterStep();
+            case SFX -> audio.sfxStep();
+            default -> audio.musicStep();
+        };
+    }
+
+    private void setStep(int bar, int step) {
+        switch (bar) {
+            case MASTER -> audio.setMasterStep(step);
+            case SFX -> audio.setSfxStep(step);
+            default -> audio.setMusicStep(step);
+        }
     }
 
     /**
@@ -118,74 +144,68 @@ final class AudioControls {
             settings.saveFrom(audio);
             return audio.muted() ? "SOUND OFF" : "SOUND ON";
         }
-        boolean master = id == MASTER_DOWN || id == MASTER_UP || group(id) == MASTER_BAR;
-        int old = master ? audio.masterStep() : audio.sfxStep(), step;
-        if (id == MASTER_DOWN || id == SFX_DOWN) {
+        int bar = barOf(id);
+        int old = step(bar), step;
+        if (id == down(bar)) {
             step = old - 1;
-        } else if (id == MASTER_UP || id == SFX_UP) {
+        } else if (id == up(bar)) {
             step = old + 1;
         } else {
             // Clicking a segment sets the bar to it; clicking the last lit one
             // again turns it down one (so the first segment can reach zero).
-            int seg = id - group(id);
-            step = old == seg + 1 ? seg : seg + 1;
+            int s = id - group(id);
+            step = old == s + 1 ? s : s + 1;
         }
-        if (master) audio.setMasterStep(step); else audio.setSfxStep(step);
-        int now = master ? audio.masterStep() : audio.sfxStep();
+        setStep(bar, step);
+        int now = step(bar);
         audio.setMuted(false);
         if (now != old) {
             audio.play(Sfx.UI_ADJUST, 1.0, 0.8 + 0.04 * now);
         }
         settings.saveFrom(audio);
-        return (master ? "MASTER VOLUME " : "EFFECTS VOLUME ") + now * 10 + "%";
+        return LABELS[bar] + " VOLUME " + now * 10 + "%";
     }
 
     /** Draw the row centred in the window with its top at {@code top}, laying out the hit areas. */
     void paint(Graphics2D g2, int viewW, int top, Color ink) {
-        int bs = 36, segW = 12, segGap = 4, gap = 8, groupGap = 48, muteW = 176;
+        int bs = 32, segW = 8, segGap = 4, gap = 8, groupGap = 32, muteW = 152;
         int labelScale = 2, labelSize = 8;
         int barW = AudioManager.VOLUME_STEPS * segW + (AudioManager.VOLUME_STEPS - 1) * segGap;
-        String[] labels = {"MASTER", "EFFECTS"};
-        int[] labelW = new int[2];
-        int total = muteW + 2 * groupGap;
-        for (int i = 0; i < 2; i++) {
-            labelW[i] = pixelTextWidth(labels[i], labelSize, labelScale);
+        int[] labelW = new int[BARS];
+        int total = muteW + BARS * groupGap;
+        for (int i = 0; i < BARS; i++) {
+            labelW[i] = pixelTextWidth(LABELS[i], labelSize, labelScale);
             total += labelW[i] + gap + bs + gap + barW + gap + bs;
         }
         int x = (viewW - total) / 2 / PX * PX;
         top = top / PX * PX;
         int labelBase = top + bs / 2 + PixelArt.metrics(labelSize).getAscent() * labelScale / 2;
-        for (int grp = 0; grp < 2; grp++) {
-            boolean master = grp == 0;
-            int step = master ? audio.masterStep() : audio.sfxStep();
-            Rectangle[] segs = master ? masterSegs : sfxSegs;
-            int down = master ? MASTER_DOWN : SFX_DOWN, up = master ? MASTER_UP : SFX_UP;
-            int bar = master ? MASTER_BAR : SFX_BAR;
-
-            pixelText(g2, labels[grp], x, labelBase, labelSize, labelScale, ink, null, false);
-            x += labelW[grp] + gap;
-            buttons[down].setBounds(x, top, bs, bs);
-            pixelButton(g2, "-", buttons[down], hover == down, 10, 2);
+        for (int bar = 0; bar < BARS; bar++) {
+            int step = step(bar);
+            pixelText(g2, LABELS[bar], x, labelBase, labelSize, labelScale, ink, null, false);
+            x += labelW[bar] + gap;
+            buttons[down(bar)].setBounds(x, top, bs, bs);
+            pixelButton(g2, "-", buttons[down(bar)], hover == down(bar), 10, 2);
             x += bs + gap;
-            boolean barHot = group(hover) == bar;
-            for (int i = 0; i < segs.length; i++) {
-                segs[i].setBounds(x + i * (segW + segGap), top, segW, bs);
+            boolean barHot = group(hover) == group(seg(bar, 0));
+            for (int i = 0; i < segs[bar].length; i++) {
+                segs[bar][i].setBounds(x + i * (segW + segGap), top, segW, bs);
                 int sy = top + 8, sh = bs - 16;
                 g2.setColor(OUTLINE);
-                g2.fillRect(segs[i].x, sy, segW, sh);
+                g2.fillRect(segs[bar][i].x, sy, segW, sh);
                 Color on = audio.muted() ? MARBLE_SHADE : barHot ? GOLD : GOLD_DARK;
                 g2.setColor(i < step ? on : MARBLE_HI);
-                g2.fillRect(segs[i].x + PX / 2, sy + PX / 2, segW - PX, sh - PX);
+                g2.fillRect(segs[bar][i].x + PX / 2, sy + PX / 2, segW - PX, sh - PX);
             }
             x += barW + gap;
-            buttons[up].setBounds(x, top, bs, bs);
-            pixelButton(g2, "+", buttons[up], hover == up, 10, 2);
+            buttons[up(bar)].setBounds(x, top, bs, bs);
+            pixelButton(g2, "+", buttons[up(bar)], hover == up(bar), 10, 2);
             x += bs + groupGap;
         }
         buttons[MUTE].setBounds(x, top, muteW, bs);
         pixelButton(g2, audio.muted() ? "SOUND: OFF" : "SOUND: ON", buttons[MUTE], hover == MUTE, 8, 2);
 
-        pixelText(g2, "M mute    - / + master volume    [ / ] effects volume", viewW / 2, top + bs + 36,
+        pixelText(g2, "M mute    - / + master volume    [ / ] effects volume    F11 fullscreen", viewW / 2, top + bs + 32,
                 8, 2, ink, null, true);
     }
 }

@@ -41,6 +41,8 @@ final class Menu {
     private final AudioManager audio;
     private final Settings settings;
     private final AudioControls audioRow;
+    private final OptionToggles options;
+    private String optionChanged; // the last option flipped here, for the panel to confirm
 
     private final Rectangle[] levelBtns = new Rectangle[Level.COUNT];
     private int levelHover = -1;
@@ -49,10 +51,11 @@ final class Menu {
     private final Rectangle[] pauseBtns = new Rectangle[PAUSE_ITEMS.length];
     private int pauseSel; // highlighted item (keyboard and mouse share it)
 
-    Menu(AudioManager audio, Settings settings, AudioControls audioRow) {
+    Menu(AudioManager audio, Settings settings, AudioControls audioRow, OptionToggles options) {
         this.audio = audio;
         this.settings = settings;
         this.audioRow = audioRow;
+        this.options = options;
         for (int i = 0; i < levelBtns.length; i++) levelBtns[i] = new Rectangle();
         for (int i = 0; i < pauseBtns.length; i++) pauseBtns[i] = new Rectangle();
     }
@@ -64,6 +67,14 @@ final class Menu {
         levelHover = -1;
         controlsHover = false;
         audioRow.clearHover();
+        options.clearHover();
+    }
+
+    /** The option a click just flipped ("GHOST OFF"), once, or null. */
+    String takeOptionChange() {
+        String s = optionChanged;
+        optionChanged = null;
+        return s;
     }
 
     /** Digit key (1-9, top row or keypad) to a 0-based level index, or -1. */
@@ -82,7 +93,8 @@ final class Menu {
         if (overControls && !controlsHover) audio.play(Sfx.UI_HOVER);
         controlsHover = overControls;
         boolean overSetting = audioRow.hover(p);
-        return h >= 0 || overControls || overSetting;
+        boolean overOption = options.hover(p);
+        return h >= 0 || overControls || overSetting || overOption;
     }
 
     /**
@@ -93,7 +105,7 @@ final class Menu {
         int n = levelAt(p);
         if (n >= 0) return n;
         if (controlsBtn.contains(p)) return OPEN_CONTROLS;
-        audioRow.click(p);
+        if (!audioRow.click(p)) optionChanged = options.click(p);
         return -1;
     }
 
@@ -117,20 +129,27 @@ final class Menu {
             total = Level.COUNT * bw + (Level.COUNT - 1) * gap;
         }
         int x0 = (viewW - total) / 2 / PX * PX;
-        int y = (viewH / 2 - bh / 2 + 40) / PX * PX;
+        int y = (viewH / 2 - bh / 2 + 16) / PX * PX;
         for (int i = 0; i < Level.COUNT; i++) {
             levelBtns[i].setBounds(x0 + i * (bw + gap), y, bw, bh);
             pixelButton(g2, String.valueOf(i + 1), levelBtns[i], i == levelHover, 16, 4);
             drawPearlMark(g2, levelBtns[i].x + bw - 28, levelBtns[i].y + 28, settings.pearlFound(i));
             double best = settings.bestTime(i);
+            drawMedal(g2, levelBtns[i].x + 28, levelBtns[i].y + 28, Settings.medal(best, Level.par(i)));
             pixelText(g2, best < 0 ? "no time yet" : "BEST " + Settings.formatTime(best),
                     levelBtns[i].x + bw / 2, y + bh + 28, 8, 2,
                     best < 0 ? new Color(150, 146, 170) : GOLD_DARK, null, true);
         }
         int found = settings.pearlsFound(Level.COUNT);
-        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT,
+        int golds = 0;
+        for (int i = 0; i < Level.COUNT; i++) {
+            if (Settings.medal(settings.bestTime(i), Level.par(i)) == Settings.Medal.GOLD) golds++;
+        }
+        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT
+                        + "      GOLD " + golds + "/" + Level.COUNT,
                 viewW / 2, y + bh + 60, 8, 2, HUD_INK, null, true);
-        audioRow.paint(g2, viewW, y + bh + 96, HUD_INK);
+        audioRow.paint(g2, viewW, y + bh + 84, HUD_INK);
+        options.paint(g2, viewW, y + bh + 168);
         controlsBtn.setBounds((viewW - 24 - 216) / PX * PX, 24, 216, 44);
         pixelButton(g2, "Controls (C)", controlsBtn, controlsHover, 10, 2);
         String error = Level.COUNT == 0 ? "NO LEVEL FILES FOUND IN " + Level.dir() : loadError;
@@ -165,12 +184,49 @@ final class Menu {
         }
     }
 
+    /**
+     * A level's medal in its button's corner: a ribbon-hung disc in bronze,
+     * silver or gold; nothing before the first finish.
+     */
+    static void drawMedal(Graphics2D g2, int cx, int cy, Settings.Medal medal) {
+        if (medal == Settings.Medal.NONE) return;
+        Color face = switch (medal) {
+            case GOLD -> GOLD;
+            case SILVER -> new Color(214, 216, 230);
+            default -> new Color(204, 140, 92);
+        };
+        Color rim = switch (medal) {
+            case GOLD -> GOLD_DARK;
+            case SILVER -> new Color(150, 150, 172);
+            default -> new Color(140, 88, 56);
+        };
+        Graphics2D d = (Graphics2D) g2.create();
+        d.translate(cx, cy);
+        d.scale(PX, PX);
+        d.setColor(OUTLINE);                 // ribbon
+        d.fillRect(-3, -6, 2, 4);
+        d.fillRect(1, -6, 2, 4);
+        d.setColor(new Color(120, 132, 196));
+        d.fillRect(-2, -6, 1, 3);
+        d.fillRect(2, -6, 1, 3);
+        d.setColor(OUTLINE);
+        blob(d, 0, 1, 4, 4);
+        d.setColor(rim);
+        blob(d, 0, 1, 3, 3);
+        d.setColor(face);
+        blob(d, 0, 1, 2.2, 2.2);
+        d.setColor(MARBLE_HI);
+        d.fillRect(-1, 0, 1, 1);
+        d.dispose();
+    }
+
     // -------------------------------------------------------------- pause menu
 
     /** The pause menu opened: highlight Resume. */
     void openPause() {
         pauseSel = PAUSE_RESUME;
         audioRow.clearHover();
+        options.clearHover();
     }
 
     /**
@@ -210,14 +266,15 @@ final class Menu {
             pauseSel = h;
         }
         boolean overSetting = audioRow.hover(p);
-        return h >= 0 || overSetting;
+        boolean overOption = options.hover(p);
+        return h >= 0 || overSetting || overOption;
     }
 
     /** A click on the pause menu: the item chosen, or -1 (audio controls act themselves). */
     int clickPause(Point p) {
         int n = pauseAt(p);
         if (n >= 0) return n;
-        audioRow.click(p);
+        if (!audioRow.click(p)) optionChanged = options.click(p);
         return -1;
     }
 
@@ -235,21 +292,24 @@ final class Menu {
         int scale = Math.max(4, viewW / 200);
         int ty = viewH / 4;
         pixelText(g2, "PAUSED", viewW / 2, ty, 18, scale, MARBLE_HI, VOID_EDGE, true);
+        String par = world.par() > 0 ? "    Par " + Settings.formatTime(world.par()) : "";
         pixelText(g2, "Level " + (levelIndex + 1) + ": " + Level.name(levelIndex)
                 + "    Time " + Settings.formatTime(world.levelTime())
-                + "    Best " + Settings.formatTime(settings.bestTime(levelIndex)), viewW / 2, ty + 36,
+                + "    Best " + Settings.formatTime(settings.bestTime(levelIndex)) + par
+                + "    Deaths " + world.deaths(), viewW / 2, ty + 36,
                 10, 2, MARBLE_SHADE, null, true);
 
-        int bw = 320, bh = 52, gap = 16;
+        int bw = 320, bh = 48, gap = 12;
         int bx = (viewW / 2 - bw / 2) / PX * PX;
-        int y = (ty + 72) / PX * PX;
+        int y = (ty + 60) / PX * PX;
         for (int i = 0; i < PAUSE_ITEMS.length; i++) {
             pauseBtns[i].setBounds(bx, y + i * (bh + gap), bw, bh);
             pixelButton(g2, PAUSE_ITEMS[i], pauseBtns[i], i == pauseSel, 12, 2);
         }
         int below = y + PAUSE_ITEMS.length * (bh + gap);
-        pixelText(g2, "Esc resume    ↑/↓ + Enter choose    R restart", viewW / 2, below + 24,
+        pixelText(g2, "Esc resume    ↑/↓ + Enter choose    R restart", viewW / 2, below + 20,
                 8, 2, MARBLE_SHADE, null, true);
-        audioRow.paint(g2, viewW, below + 56, MARBLE_SHADE);
+        audioRow.paint(g2, viewW, below + 40, MARBLE_SHADE);
+        options.paint(g2, viewW, below + 124);
     }
 }

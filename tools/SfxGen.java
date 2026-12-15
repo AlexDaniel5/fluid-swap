@@ -590,6 +590,66 @@ public final class SfxGen {
         return finish(reverb(x, 0.4, 0.9, 0.5), 150);
     }
 
+    /** Checkpoint lantern lit: a soft breath of flame catching, then a warm two-note bell. */
+    static double[] checkpoint() {
+        double[] x = buf(1.1);
+        bandNoise(x, 0, 0.28, glide(500, 2400, 0.22), 0.7,
+                t -> 0.22 * Math.sin(Math.PI * Math.min(1, t / 0.28)));  // the flame catching
+        bell(x, 0.06, 587.3, 0.32, 0.45);                    // D5
+        bell(x, 0.16, 880.0, 0.3, 0.55);                     // A5
+        bell(x, 0.16, 1174.7, 0.12, 0.5);                    // a faint octave shimmer
+        sine(x, 0.06, 0.8, c(293.7), ad(0.02, 0.3));         // a soft root underneath
+        return finish(reverb(x, 0.42, 1.0, 0.7), 250);
+    }
+
+    /** A void wisp popped by a slam: a hollow, inward "thoop" and a puff of air rushing out. */
+    static double[] wispPop() {
+        double[] x = buf(0.7);
+        sine(x, 0, 0.25, glide(180, 620, 0.12), ad(0.003, 0.07));     // the hollow pop, rising
+        sine(x, 0, 0.3, glide(90, 45, 0.2), ad(0.002, 0.09));         // a soft thump under it
+        bandNoise(x, 0.01, 0.5, glide(3000, 700, 0.4), 0.6, ad(0.01, 0.14)); // air rushing out
+        bell(x, 0.05, 1975.5, 0.1, 0.2);                               // a glint where it was
+        return finish(reverb(x, 0.3, 0.9, 0.35), 100);
+    }
+
+    /** Snuffed out by a wisp: a cold, sinking exhale with a low hum. */
+    static double[] deathWisp() {
+        double[] x = buf(0.9);
+        click(x, 0, 0.8, 2.0);
+        lowNoise(x, 0, 0.8, glide(1800, 200, 0.7), ad(0.01, 0.3));
+        sine(x, 0, 0.8, glide(330, 110, 0.7), ad(0.01, 0.3));
+        sine(x, 0, 0.8, glide(349, 116, 0.7), ad(0.01, 0.3));      // a sour beat against it
+        return finish(reverb(x, 0.35, 1.0, 0.4), 150);
+    }
+
+    /** A brazier catching: a short "fwoomp" and a few crackles. */
+    static double[] brazierLight() {
+        double[] x = buf(0.6);
+        lowNoise(x, 0, 0.45, glide(300, 3800, 0.18), ad(0.015, 0.12));
+        sine(x, 0, 0.3, glide(80, 140, 0.15), ad(0.01, 0.1));
+        for (int i = 0; i < 10; i++) click(x, 0.06 + rng.nextDouble() * 0.4, 0.15 + rng.nextDouble() * 0.15, 1.0);
+        return finish(reverb(x, 0.12, 0.7, 0.15), 60);
+    }
+
+    /** A brazier doused: a sharp hiss of steam with a drip. */
+    static double[] brazierDouse() {
+        double[] x = buf(0.7);
+        highNoise(x, 0, 0.6, 2600, ad(0.008, 0.18));
+        bandNoise(x, 0, 0.45, glide(6000, 3000, 0.4), 0.9, t -> 0.3 * Math.exp(-t / 0.15));
+        bubble(x, 0.04, 900, 0.18, 0.08);
+        return finish(x, 120);
+    }
+
+    /** A gate moving: a stone grind with a heavy clank at the end of its travel. */
+    static double[] gateMove() {
+        double[] x = buf(0.8);
+        lowNoise(x, 0, 0.3, c(420), t -> 0.35 * Math.sin(Math.PI * Math.min(1, t / 0.3)));
+        for (int i = 0; i < 18; i++) knock(x, rng.nextDouble() * 0.27, 300 + rng.nextDouble() * 500, 0.12, 0.01);
+        knock(x, 0.27, 180, 0.7, 0.05);
+        sine(x, 0.27, 0.3, glide(95, 60, 0.2), ad(0.002, 0.08));
+        return finish(reverb(x, 0.2, 0.9, 0.3), 100);
+    }
+
     public static void main(String[] args) throws IOException {
         if (args.length > 0) outDir = args[0];
         new File(outDir).mkdirs();
@@ -629,5 +689,11 @@ public final class SfxGen {
         rng = new Random(seed++); write("ui_adjust", uiAdjust(), 0.8);
         rng = new Random(seed++); write("ui_toggle", uiToggle(), 0.8);
         rng = new Random(seed++); write("pearl_get", pearlGet(), 0.85);
+        rng = new Random(seed++); write("checkpoint", checkpoint(), 0.85);
+        rng = new Random(seed++); write("wisp_pop", wispPop(), 0.85);
+        rng = new Random(seed++); write("death_wisp", deathWisp(), 0.85);
+        rng = new Random(seed++); write("brazier_light", brazierLight(), 0.8);
+        rng = new Random(seed++); write("brazier_douse", brazierDouse(), 0.8);
+        rng = new Random(seed++); write("gate_move", gateMove(), 0.85);
     }
 }
