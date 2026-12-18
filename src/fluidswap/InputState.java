@@ -63,6 +63,8 @@ final class InputState {
         in.move((isHeld(Action.RIGHT) ? 1 : 0) - (isHeld(Action.LEFT) ? 1 : 0));
         if (jump) {
             in.pressJump();
+        } else {
+            in.releaseJump(); // let go: a rising jump is cut short
         }
         in.holdUp(jump);                    // hold up/jump to climb a waterfall
         in.holdDown(isHeld(Action.DOWN));   // hold down to descend a waterfall

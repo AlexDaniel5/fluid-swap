@@ -223,6 +223,11 @@ in-game). **F11** toggles fullscreen (a borderless window covering the screen;
 the view adapts to any window size). These are the default gameplay keys; they
 can all be changed.
 
+**Jump height.** Holding jump gives the full jump (about 144 px). Letting go
+while you're still rising cuts the jump short (`JUMP_CUT_SPEED = 400`), so a
+tap is a hop of about 45 px. Only jumps off the ground are cut: surface
+bursts, geysers, slam bounces and wisp bounces always go their full height.
+
 **Rebinding keys.** Open **Controls** from the level select (the button in the
 corner, or **C**) or from the pause menu. Each action has three key slots.
 Click a slot, or pick it with the arrow keys and Enter, then press the new

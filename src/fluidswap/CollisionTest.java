@@ -30,6 +30,7 @@ public final class CollisionTest {
         testWaterSwimUpIsSustainedAscent();
         testWaterVerticalReversalIsGradual();
         testWaterExitJumpBurst();
+        testVariableJumpHeight();
         testWaterExitEventAtSurface();
         testWaterExitEventOutOfSide();
         testReachingFinishCompletesLevel();
@@ -369,6 +370,65 @@ public final class CollisionTest {
                 -peakUp > World.JUMP_SPEED);
         check("exit burst is the strong WATER_EXIT_JUMP_SPEED (got " + round(-peakUp) + ")",
                 Math.abs(-peakUp - World.WATER_EXIT_JUMP_SPEED) < 15);
+    }
+
+    /** Peak rise (px) of a standing jump whose key is let go after {@code releaseAfter} s (never if < 0). */
+    private static double jumpRise(double releaseAfter) {
+        double dt = 1.0 / 240.0;
+        Player p = new Player(100, 280, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 300, 400, 60, Block.Type.SOLID));
+        simulate(w, 0.1); // settle on the floor
+        double startY = p.y(), top = startY;
+        w.input().pressJump();
+        for (double t = 0; t < 1.0; t += dt) {
+            if (releaseAfter >= 0 && t >= releaseAfter) w.input().releaseJump();
+            step(w, dt);
+            top = Math.min(top, p.y());
+        }
+        return startY - top;
+    }
+
+    private static void testVariableJumpHeight() {
+        // Holding jump gives the full jump; letting go early cuts it short.
+        double held = jumpRise(-1);
+        double tap = jumpRise(0);
+        double half = jumpRise(0.12);
+        double late = jumpRise(0.6); // after the peak: no effect
+        double full = World.JUMP_SPEED * World.JUMP_SPEED / (2 * World.GRAVITY);
+        check("a held jump rises the full height (" + round(held) + " px)", Math.abs(held - full) < 6);
+        check("a tap is a short hop (" + round(tap) + " px)", tap > 30 && tap < 60);
+        check("letting go mid-rise lands in between (" + round(half) + " px)", half > tap + 10 && half < held - 10);
+        check("letting go after the peak changes nothing (" + round(late) + " px)", Math.abs(late - held) < 0.5);
+
+        // A press after a release counts as held again.
+        double dt = 1.0 / 240.0;
+        Player p = new Player(100, 280, 20);
+        World w = new World(p);
+        w.addBlock(new Block(0, 300, 400, 60, Block.Type.SOLID));
+        w.input().releaseJump();
+        simulate(w, 0.1);
+        double startY = p.y(), top = startY;
+        w.input().pressJump();
+        for (int i = 0; i < 240; i++) { step(w, dt); top = Math.min(top, p.y()); }
+        check("a new press after a release jumps full height (" + round(startY - top) + " px)",
+                Math.abs((startY - top) - full) < 6);
+
+        // Only ground jumps are cut: the water-exit burst ignores a release.
+        Player q = new Player(100, 230, 20);
+        World ww = new World(q);
+        ww.addWater(new Water(-1000, 200, 4000, 2000));
+        double peak = 0;
+        boolean out = false;
+        for (int i = 0; i < 240; i++) {
+            ww.input().holdUp(!out);
+            if (out) ww.input().releaseJump();
+            step(ww, dt);
+            if (!q.inWater()) out = true;
+            peak = Math.min(peak, q.vy());
+        }
+        check("letting go after a surface burst keeps its full speed (" + round(-peak) + ")",
+                Math.abs(-peak - World.WATER_EXIT_JUMP_SPEED) < 15);
     }
 
     private static void testWaterExitEventAtSurface() {

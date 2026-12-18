@@ -47,6 +47,13 @@ A running list of what has been done and what is still worth doing.
 - F11 borderless fullscreen toggle.
 - Audio row now has three bars; checked on the menu and pause screens.
 
+### Cycle 5: game feel
+- Variable jump height: letting go of jump mid-rise caps the rise at
+  `JUMP_CUT_SPEED`, so a tap is a ~45 px hop and a held jump the full ~144 px.
+  Only ground jumps are cut. `World.Input.releaseJump()`, sent by `InputState`
+  whenever no jump key is held; a press counts as held until then, so scripted
+  routes that only press keep their full jumps.
+
 ## Next up
 
 - Level 7 finale combining wisps, braziers and currents

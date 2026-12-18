@@ -124,6 +124,12 @@ public final class World {
     public static final double COYOTE_TIME = 0.08;  // s after leaving the ground
     public static final double JUMP_BUFFER = 0.10;  // s a jump press is remembered
 
+    // Variable jump height: letting go of jump while still rising from a
+    // ground jump caps the rise at this speed, so a tap is a short hop
+    // (~45 px, against ~144 px for a held jump). Only ground jumps are cut:
+    // surface bursts, bounces and geysers keep their full height.
+    public static final double JUMP_CUT_SPEED = 400.0; // px / s
+
     // Popping a void wisp with a slam bounces you a full jump's height and
     // refills the dash and the slam, so wisps can be chained.
     public static final double WISP_BOUNCE_SPEED = JUMP_SPEED;
@@ -173,6 +179,7 @@ public final class World {
         private double moveDir;                 // -1 left, +1 right, 0 none
         private boolean up, down;               // up/jump and down held (swim, climb)
         private boolean jump, dash, slam, form; // pressed since the last step
+        private boolean jumpReleased;           // jump let go since its last press
 
         /** Hold a horizontal direction: -1 left, +1 right, 0 none. */
         public void move(double dir) { moveDir = dir; }
@@ -180,8 +187,10 @@ public final class World {
         public void holdUp(boolean held) { up = held; }
         /** Hold down (dive, climb down a waterfall). */
         public void holdDown(boolean held) { down = held; }
-        /** Jump (buffered briefly if it can't happen yet). */
-        public void pressJump() { jump = true; }
+        /** Jump (buffered briefly if it can't happen yet). Counts as held until {@link #releaseJump}. */
+        public void pressJump() { jump = true; jumpReleased = false; }
+        /** Let go of jump: a ground jump still rising is cut short. */
+        public void releaseJump() { jumpReleased = true; }
         /** Dash in the facing direction. */
         public void pressDash() { dash = true; }
         public void pressSlam() { slam = true; }
@@ -199,6 +208,7 @@ public final class World {
     private final Input input = new Input();
     private double coyoteTimer;  // > 0: recently grounded, a jump still works
     private double jumpBuffer;   // > 0: a recent jump press is waiting to fire
+    private boolean jumpRising;  // rising from a ground jump that can still be cut short
 
     // What happened during the last step (see WorldEvent); cleared as each
     // step begins.
@@ -356,6 +366,7 @@ public final class World {
             finishElapsed += dt;
             input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
+            jumpRising = false;
             player.setDashTime(0);
             player.setSlamBoost(0);
             player.setVel(0, 0);
@@ -378,6 +389,7 @@ public final class World {
             deathElapsed += dt;
             input.clearAll(); // ignored until play resumes
             jumpBuffer = coyoteTimer = 0;
+            jumpRising = false;
             player.setDashTime(0);
             player.setSlamBoost(0);
             player.setVel(0, 0);
@@ -433,6 +445,7 @@ public final class World {
             player.setVx(player.facing() * DASH_SPEED);
             player.setVy(0);
             player.setOnGround(false);
+            jumpRising = false;
         } else if (medium == Player.Medium.WATERFALL) {
             // Cling to the rushing water: climb slowly up/down, or slip gently.
             // Gravity is ignored while clinging.
@@ -445,6 +458,7 @@ public final class World {
             }
             player.setOnGround(false);
             jumpBuffer = coyoteTimer = 0;
+            jumpRising = false;
         } else if (medium == Player.Medium.WATER) {
             // Swimming. Holding up/down eases the vertical velocity toward a
             // target ascent/dive speed at a fixed acceleration, so reversing
@@ -461,6 +475,7 @@ public final class World {
                 player.setVy(player.vy() + ((flowY - player.vy()) * Math.min(1.0, WATER_DRAG * dt)));
             }
             jumpBuffer = coyoteTimer = 0; // the surface burst is how you leave water
+            jumpRising = false;
         } else {
             // On land/air: a jump is a single impulse off the ground, or off
             // the ledge just walked off (coyote time).
@@ -468,7 +483,13 @@ public final class World {
                 player.setVy(-JUMP_SPEED);
                 player.setOnGround(false);
                 jumpBuffer = coyoteTimer = 0;
+                jumpRising = true;
                 events.add(new WorldEvent.Jumped(player.form()));
+            }
+            if (jumpRising && (player.vy() >= 0 || input.jumpReleased)) {
+                // Let go mid-rise: cap the climb (once), so a tap is a short hop.
+                player.setVy(Math.max(player.vy(), -JUMP_CUT_SPEED));
+                jumpRising = false;
             }
             player.setVy(player.vy() + (GRAVITY * dt));
         }
@@ -597,6 +618,7 @@ public final class World {
                 player.setSlamReady(true);
                 player.setDashReady(true);
                 coyoteTimer = jumpBuffer = 0;
+                jumpRising = false;
                 events.add(new WorldEvent.WispPopped(wisp.x(), wisp.y()));
             } else {
                 wispKill = true;
@@ -682,6 +704,7 @@ public final class World {
             player.setVy(Math.max(0, player.vy())); // kill any rise: straight down
             player.setSlamReady(false);
             jumpBuffer = coyoteTimer = 0;
+            jumpRising = false;
             events.add(new WorldEvent.SlamStarted(player.x(), player.y()));
         }
         input.slam = false;
@@ -841,6 +864,7 @@ public final class World {
     /** Return the player to the respawn point with cleared motion/medium state. */
     private void respawn() {
         jumpBuffer = coyoteTimer = 0;
+        jumpRising = false;
         dead = false;
         deathElapsed = 0;
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
