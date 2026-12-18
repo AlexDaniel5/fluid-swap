@@ -36,6 +36,11 @@ urchin 1680 742 18 14
 # squares' shared x-range, from 40 px inside square 3 down to square 2's floor.
 waterfall 1360 480 60 780
 
+# A dry ledge at square 3's right edge, flush with its surface, with a
+# lantern: a missed last jump respawns here, not back in square 1.
+block      2000 440 100 40 grass
+checkpoint 2050 420
+
 # The finish: a dry grass platform off to the right, with the flag.
 block  2180 520 280 40 grass
 finish 2250 420 180 110

@@ -1,0 +1,91 @@
+# Level 7: the finale. Every stage mixes two of the earlier ideas: currents,
+# braziers and gates, void wisps and the two forms.
+#
+# A. The geyser brazier. A gate bars the way; its brazier sits on a shelf
+#    220 px up, above a jump's reach. Become the fireball, drop into the
+#    lava basin, swim under the pillar into the geyser's foot and ride it up
+#    to the shelf. (Dropped in from the top, the geyser only gives a normal
+#    burst: you can't dive against it.)
+# B. The ember river. A lava river runs back toward you, too fast to swim,
+#    and its far bank is too high to burst out onto. Hop the two wisps over
+#    it: slam, bounce, dash, slam, bounce, dash. As the fireball a fall is
+#    only a setback: the river sweeps you back to the near bank.
+# C. The flooded vault. A lit brazier keeps a dark gate shut: douse it as the
+#    water ball. Past it, drop into rapids that sweep you right; weave under
+#    one wisp and over the next, into a geyser that flings you up to the
+#    last ledge.
+# D. The last flame. The flag's gate needs its brazier lit: one more switch.
+#
+# Pearl: above the vault's roof, past a wisp hovering over it. Jump the
+# vault's mouth onto the roof, slam the wisp from above and bounce up to it.
+#
+# Format: see src/fluidswap/LevelFile.java. Units are px, y points down.
+
+name  The Eternal Hearth
+size  5500 1700
+spawn 220 980
+par   25                              # gold-medal time (s); silver within 1.5x
+
+block  -40 0 40 1700 solid
+block  5500 0 40 1700 solid
+hazard 0 1500 5500 200
+
+# A. Spawn ledge x[100..600], a still lava basin x[600..860], a pillar, the
+#    lava geyser x[900..1060] joined to the basin under the pillar, then
+#    ledge A x[1060..1900] with the shelf x[1060..1300] 220 px above it.
+block   100 1000 500 48 grass
+block   0 1048 600 452 solid             # under the spawn ledge
+lava    600 1000 260 400                 # the basin
+block   860 1000 40 280 solid            # the pillar
+lava    860 1280 40 120                  # the way under it
+lava    900 1000 160 400  0 -600         # the geyser: wells up
+block   600 1400 460 100 solid           # their floor
+block   1060 1000 840 48 grass           # ledge A
+block   1060 1048 840 452 solid
+block   1060 780 240 40 grass            # the shelf
+brazier 1200 780 a
+block   1600 0 40 760 solid              # the wall above the gate
+gate    1600 760 40 240 a
+checkpoint 1720 980
+
+# B. The ember river x[1900..2540], flowing back toward ledge A. Its surface
+#    is 100 px below ledge A (a burst climbs out) and 220 px below ledge B
+#    (none does). Two wisps hover over it.
+lava    1900 1100 640 300  -520 0
+block   1900 1400 640 100 solid          # the river bed
+wisp    2050 1030
+wisp    2320 980
+block   2540 880 760 48 grass            # ledge B x[2540..3300]
+block   2540 928 760 572 solid
+checkpoint 2660 860
+
+# C. A lit brazier and the dark gate it keeps shut.
+brazier 2900 880 c lit
+block   3100 0 40 640 solid
+gate    3100 640 40 240 c unlit
+
+#    The vault: rapids x[3300..4500] y[920..1160] flowing right, open to the
+#    sky only over its mouth x[3300..3460]. A wisp hangs under the roof, the
+#    next sits on the floor. The wall at its end rises to the sky, so the
+#    roof is no shortcut.
+water   3300 920 1200 240  240 0
+block   3460 880 1000 40 grass           # the roof x[3460..4460]
+block   3300 1160 1360 60 solid          # the floor
+wisp    3750 955
+wisp    4100 1125
+block   4460 0 40 920 solid              # the wall at the end
+water   4500 740 160 420  0 -600         # the geyser: wells up
+
+# Pearl: over the roof, past the wisp hovering above it.
+wisp    3900 800
+pearl   3900 655
+
+# D. Ledge D x[4660..5500], 200 px above the geyser's surface, and the
+#    flag's gate.
+block   4660 540 840 48 grass
+block   4660 588 840 912 solid
+checkpoint 4760 520
+brazier 4900 540 f
+block   5100 0 40 300 solid
+gate    5100 300 40 240 f
+finish  5280 440 160 110

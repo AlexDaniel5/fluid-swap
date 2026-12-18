@@ -27,7 +27,7 @@ medium the character is in:
   climb slowly** (`CLIMB_SPEED = 90`, up *or* down). Gravity is ignored while
   clinging; with no vertical input you slip down gently (`WATERFALL_SLIP = 45`).
 
-There are six levels. Finishing one shows a **Next Level** button; after the
+There are seven levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
@@ -39,7 +39,8 @@ leap across the gap to a second square, ride the single **waterfall** up to a
 third square with a **grass block**, then make one last jump out to the dry
 **finish** platform (set off to the right) with its flag pole. Everything below
 the squares is a bottomless **pit** — fall in and you die and respawn in the
-spawn square.
+spawn square, or at the **lantern** on the small dry ledge beside square 3
+once you've lit it, so a missed last jump doesn't send you back to the start.
 
 **Level 2, "The Undertow"** (4000×1800), is a water course built on
 **currents**: pools that flow (see *Currents* below).
@@ -133,6 +134,29 @@ patrolling wisp: only a pop at the very top of its path (a window of about a
 quarter-second) bounces you high enough, and you must rise straight up
 from it before dashing on.
 
+**Level 7, "The Eternal Hearth"** (5500×1700), is the finale. Each stage
+mixes two earlier ideas:
+
+1. **The geyser brazier.** Gate *a* bars the way, and its brazier stands on a
+   shelf 220 px up. As the fireball, drop into the still lava basin, swim
+   under the pillar into the foot of a lava geyser and ride it up to the
+   shelf. Dropped into the geyser from the top, it only gives a normal
+   burst: you can't dive against it.
+2. **The ember river.** A lava river flows back toward you (520 px/s), and
+   its far bank is 220 px above it, out of a burst's reach. Hop its two
+   wisps: slam, bounce, dash, slam, bounce, dash. As the fireball, a fall
+   only costs time, because the river sweeps you back to the near bank to
+   climb out. Stay under until you're past the first wisp.
+3. **The flooded vault.** A lit brazier keeps a dark gate shut, so douse it
+   as the water ball. Then drop into rapids (240 px/s) that sweep you right.
+   Pass under a wisp by the roof, over one by the floor, and into a water
+   geyser that throws you up to the last ledge.
+4. **The last flame.** The flag's gate needs its brazier lit: one more
+   switch to the fireball.
+
+There are lanterns after the shelf's gate, on the far bank and at the top of
+the last geyser.
+
 `CollisionTest` plays levels 2, 3, 4 and 5 with scripted routes. For level 2 it
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
 breaks it fails the tests, and withholding either dash drops you into the pit.
@@ -196,7 +220,7 @@ as usual. If the game can't start (no level files), it says so in a dialog,
 since a double-clicked JAR has no terminal.
 
 The **level-select menu** shows one numbered button per level. Press its number
-key (1–6, or the keypad) or click it. Levels are numbered 1–6 in the order
+key (1–9, or the keypad) or click it. Levels are numbered 1–7 in the order
 of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
@@ -207,7 +231,7 @@ Or manually:
 
 ```bash
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main                # menu (add lvl1..lvl6 and/or --debug)
+java -cp out fluidswap.Main                # menu (add lvl1..lvl7 and/or --debug)
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
@@ -338,9 +362,9 @@ form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
 
 ## Checkpoints
 
-Levels 2 to 5 have **checkpoint lanterns** (`checkpoint x y` in a level file):
+Every level has **checkpoint lanterns** (`checkpoint x y` in a level file):
 small gilded lanterns on marble posts, set on the safe ledges between stages.
-Level 5 has two. Walking or jumping past one **lights** it, with a warm chime,
+Level 1 has one, levels 6 and 7 have three. Walking or jumping past one **lights** it, with a warm chime,
 a fountain of gold motes and a `CHECKPOINT` toast. From then on:
 
 - **Every death respawns at its foot**, not at the level's spawn. That
@@ -417,6 +441,7 @@ Restarting also drops it.
 | 3 | A sealed pocket under a `CRACKED` tile in the cistern floor, between the two urchins | Line up between the urchins, dive, and **slam** underwater to break the tile. Swim back up out of the pocket. |
 | 4 | A small lava basin hanging over ledge B | Its rim is just above a jump's reach. Dive in pit B, **burst** out as the water ball beside it, drift left over the rim, and **switch to the fireball in mid-air** before you drop into the lava. Burst out over its tall left wall back onto the ledge. |
 | 5 | A water pocket under a `CRACKED` tile in the last lava pool's floor | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
+| 7 | Over the vault's roof, above a wisp that hovers there | Jump the vault's mouth onto its roof. Jump at the wisp from about 100 px away so you're above it at the peak, **slam** onto it, and rise straight up off the bounce. A plain jump from the roof falls about 30 px short. Then walk back and drop into the mouth. |
 
 Each was placed with the physics in mind, and `CollisionTest` plays every
 pearl route from spawn to flag. It also checks that the key move is needed:
@@ -426,6 +451,7 @@ pearl route from spawn to flag. It also checks that the key move is needed:
   from ledge B reaches it.
 - Level 5 without the first mid-air switch is doused in the pocket, and
   without the second it boils in the pool above.
+- Level 7 without the wisp's bounce can't reach the pearl from the roof.
 - No level's main route picks the pearl up by accident.
 
 The view and the saved data:

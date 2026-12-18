@@ -1772,6 +1772,8 @@ public final class CollisionTest {
         World w = playLevel1(false, true);
         check("scripted route completes level 1 (dead=" + w.isDead() + ", at "
                 + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
+        check("level 1's route lights the lantern by the top pool",
+                count(w, WorldEvent.CheckpointReached.class) == 1);
     }
 
     private static void testLevel1PearlNeedsADash() {
@@ -1889,7 +1891,7 @@ public final class CollisionTest {
     private static void testLevelFilesLoad() {
         check("every level file found (" + Level.COUNT + " in " + Level.dir() + ")", Level.COUNT >= 5 && java.nio.file.Files.isRegularFile(Level.file(Level.COUNT - 1)));
         String[] names = {"The Floating Pools", "The Undertow", "The Sunken Stair",
-                "The Tempered Vault", "The Crucible"};
+                "The Tempered Vault", "The Crucible", "The Ember Gallery", "The Eternal Hearth"};
         for (int i = 0; i < Level.COUNT && i < names.length; i++) {
             LevelFile.Loaded l = Level.load(i);
             check("level " + (i + 1) + " is named '" + names[i] + "' in its file",

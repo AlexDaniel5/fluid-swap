@@ -54,8 +54,22 @@ A running list of what has been done and what is still worth doing.
   whenever no jump key is held; a press counts as held until then, so scripted
   routes that only press keep their full jumps.
 
+### Cycle 6: content
+- Level 7 "The Eternal Hearth", the finale: a lava geyser fed from below to
+  a shelf brazier; a backflowing lava river crossed by wisp hops (a fall as
+  the fireball is swept back, not fatal); douse a dark gate's brazier, weave
+  wisps in water rapids into a geyser; relight the flag's brazier. Pearl
+  above the vault's roof, off a wisp bounce. Three lanterns, par 25 s.
+- Scripted route + tests that forms and slams are required, that the
+  geyser can't be ridden from the top, that the river sweeps you back but
+  its far bank can't be burst onto, and that the pearl route works.
+- Level 1: a dry ledge with a lantern beside the top pool, so a missed last
+  jump no longer restarts the level.
+- (The menu, number keys and level loading already scale with the number of
+  `levelN.txt` files, and a `levels` folder beside the JAR already overrides
+  the bundled ones, so no change was needed there.)
+
 ## Next up
 
-- Level 7 finale combining wisps, braziers and currents
 - Gamepad support
 - Colour-blind check of the brazier/gate gem palette

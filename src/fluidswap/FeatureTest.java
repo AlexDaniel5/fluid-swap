@@ -49,6 +49,7 @@ public final class FeatureTest {
         testShutGateIsNotSmashed();
         testNewKeywordsInFiles();
         testLevel6();
+        testLevel7();
 
         System.out.println();
         System.out.println(passed + " passed, " + failed + " failed");
@@ -761,6 +762,191 @@ public final class FeatureTest {
         if (p.vy() > -120 && p.dashReady() && !p.dashing()) in.pressDash();
         if (landX == 0) return !p.dashReady() && !p.dashing(); // chained: on once the dash is spent
         return p.onGround() && p.x() >= landX;
+    }
+
+    // --- level 7 -----------------------------------------------------------
+
+    private static void testLevel7() {
+        World w = playLevel7(true, true, false);
+        check("scripted route completes level 7 in " + Math.round(w.levelTime() * 100) / 100.0 + "s (at "
+                + Math.round(w.player.x()) + "," + Math.round(w.player.y()) + ")", w.isFinished() && w.deaths() == 0);
+        check("it lights two braziers and douses one", count(w, WorldEvent.BrazierChanged.class) == 3);
+        check("it pops the river's two wisps", count(w, WorldEvent.WispPopped.class) == 2);
+        check("it lights the three lanterns", count(w, WorldEvent.CheckpointReached.class) == 3);
+        check("the main route doesn't take the pearl", !w.carryingPearl());
+        check("the route beats silver (par " + w.par() + "s)",
+                Settings.medal(w.levelTime(), w.par()).compareTo(Settings.Medal.SILVER) >= 0);
+
+        World noForms = playLevel7(false, true, false);
+        check("without switching forms the water ball boils in the basin",
+                noForms.isDead() && noForms.deathCause() == World.DeathCause.BOILED && noForms.player.x() < 900);
+        World noSlam = playLevel7(true, false, false);
+        check("without slamming the wisps the river can't be crossed",
+                !noSlam.isFinished() && noSlam.player.x() < 2540);
+        World pearl = playLevel7(true, true, true);
+        check("bouncing off the wisp over the vault's roof gets the pearl to the flag",
+                pearl.isFinished() && pearl.carryingPearl() && pearl.deaths() == 0);
+
+        // The pearl: a plain jump from the vault's roof peaks short of it.
+        World roof = Level.build(6);
+        roof.player.setX(3700);
+        roof.player.setY(860);
+        step(roof, DT);
+        double topY = roof.player.top();
+        roof.input().pressJump();
+        for (int i = 0; i < 90; i++) {
+            step(roof, DT);
+            topY = Math.min(topY, roof.player.top());
+        }
+        Pearl pl = roof.pearls().get(0);
+        check("a plain jump from the vault's roof peaks short of the pearl ("
+                + Math.round(topY) + " vs " + Math.round(pl.centerY() + Pearl.RADIUS) + ")",
+                topY > pl.centerY() + Pearl.RADIUS + 10);
+
+        // The geyser only reaches the shelf from its foot: dropped in from
+        // the top it gives a normal burst, short of the shelf.
+        World top = Level.build(6);
+        top.player.setForm(Player.Form.FIRE);
+        top.player.setX(980);
+        top.player.setY(960);
+        boolean shelf = false;
+        for (int i = 0; i < 240 && !top.isDead(); i++) {
+            top.input().holdUp(true);
+            top.input().move(top.player.y() < 780 ? 1 : 0);
+            step(top, DT);
+            if (top.player.onGround() && top.player.y() < 780) shelf = true;
+        }
+        check("dropped into the geyser from above, it falls short of the shelf", !shelf && !top.isDead());
+
+        // The ember river: a fireball that falls in is swept back to ledge A
+        // and can climb out there (staying under until it's past the first
+        // wisp), but can't climb out onto ledge B.
+        World back = Level.build(6);
+        back.player.setForm(Player.Form.FIRE);
+        back.player.setX(2400);
+        back.player.setY(1200);
+        for (int i = 0; i < 8 * 60 && !back.isDead(); i++) {
+            back.input().holdUp(back.player.x() < 1960);
+            back.input().move(-1);
+            step(back, DT);
+        }
+        check("a fireball in the river is swept back and climbs out onto ledge A (at "
+                + Math.round(back.player.x()) + "," + Math.round(back.player.y()) + ")",
+                !back.isDead() && back.player.onGround() && back.player.x() < 1900 && back.player.y() < 1000);
+        World far = Level.build(6);
+        far.player.setForm(Player.Form.FIRE);
+        far.player.setX(2500);
+        far.player.setY(1150);
+        boolean onB = false;
+        for (int i = 0; i < 8 * 60 && !far.isDead(); i++) {
+            far.input().holdUp(true);
+            far.input().move(1);
+            if (i % 30 == 0) far.input().pressDash();
+            step(far, DT);
+            if (far.player.onGround() && far.player.x() > 2540) onB = true;
+        }
+        check("bursting out of the river can't reach ledge B", !onB && !far.isDead());
+    }
+
+    /**
+     * Drive level 7 (The Eternal Hearth) at 60 Hz: ride the lava geyser to
+     * the shelf's brazier, hop the two wisps over the ember river, douse the
+     * dark gate's brazier, weave the vault's rapids into the water geyser,
+     * then relight the flag's brazier. {@code useForms}: switch forms (without
+     * it the geyser kills the water ball); {@code slam}: slam onto the river's
+     * wisps; {@code getPearl}: first detour over the vault's roof for the pearl.
+     */
+    static World playLevel7(boolean useForms, boolean slam, boolean getPearl) {
+        World w = Level.build(6);
+        Player p = w.player;
+        int phase = 0, timer = 0;
+        int lastPhase = -1;
+        for (int i = 0; i < 120 * 60 && !w.isFinished() && !w.isDead(); i++) {
+            World.Input in = w.input();
+            in.move(0);
+            in.holdUp(false);
+            in.holdDown(false);
+            double x = p.x(), y = p.y();
+            boolean fire = p.form() == Player.Form.FIRE;
+            switch (phase) {
+                case 0 -> { // A: fireball, into the lava basin
+                    if (useForms && !fire) in.pressForm();
+                    in.move(1);
+                    if (p.inWater()) phase = 1;
+                }
+                case 1 -> { // dive, and swim under the pillar into the geyser's foot
+                    in.holdDown(x < 880);
+                    in.move(y > 1320 ? 1 : 0);
+                    if (x > 925) phase = 2;
+                }
+                case 2 -> { // ride it up, drift onto the shelf
+                    in.holdUp(true);
+                    in.move(y < 750 ? 1 : 0);
+                    if (p.onGround() && y < 780) phase = 3;
+                }
+                case 3 -> { // light brazier a, drop to ledge A, through the gate to the river
+                    in.move(x < 1878 ? 1 : 0);
+                    if (p.onGround() && x >= 1878 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 4; }
+                }
+                case 4 -> { if (wispHop(w, in, 0, slam, 0)) phase = 9; }
+                case 9 -> { if (wispHop(w, in, 1, slam, 2540)) phase = getPearl ? 20 : 5; }
+                case 5 -> { // B: water ball, douse brazier c, through the gate, into the vault
+                    if (useForms && fire && p.onGround()) in.pressForm();
+                    in.move(1);
+                    if (p.inWater()) phase = 6;
+                }
+                case 6 -> { // C: under the first wisp, over the second, into the geyser
+                    double want = x < 3840 ? 1110 : x < 4180 ? 965 : 1020;
+                    boolean there = Math.abs(y - want) < 25;
+                    in.holdUp(y > want + 5);
+                    in.holdDown(y < want - 5);
+                    in.move(there || x > 4180 ? 1 : 0);
+                    if (x > 4515) phase = 7;
+                }
+                case 7 -> { // up the geyser onto ledge D
+                    in.holdUp(true);
+                    in.move(y < 510 ? 1 : 0);
+                    if (p.onGround() && y < 540) phase = 8;
+                }
+                case 8 -> { // D: fireball, light brazier f, to the flag
+                    if (useForms && !fire) in.pressForm();
+                    in.move(1);
+                }
+                case 20 -> { // pearl: douse brazier c, to the vault's mouth, jump onto its roof
+                    if (useForms && fire && p.onGround()) in.pressForm();
+                    in.move(x < 3275 ? 1 : 0);
+                    if (p.onGround() && x >= 3275 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 21; timer = 0; }
+                }
+                case 21 -> { // along the roof to just short of the wisp, then jump at it
+                    in.move(x < 3790 ? 1 : 0);
+                    if (p.onGround() && x >= 3790 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 22; }
+                }
+                case 22 -> { // slam onto it from above, rise straight up through the pearl
+                    Wisp target = w.wisps().get(4);
+                    if (!target.popped()) {
+                        double dx = target.x() - x;
+                        in.move(Math.abs(dx) < 6 ? 0 : dx > 0 ? 1 : -1);
+                        if (!p.slamming() && Math.abs(dx) < 30 && p.vy() > -150) in.pressSlam();
+                    } else if (w.carryingPearl() && p.onGround()) {
+                        phase = 23;
+                    }
+                }
+                case 23 -> { // back along the roof and down into the vault's mouth
+                    in.move(-1);
+                    if (x < 3380) phase = 5;
+                }
+                default -> { }
+            }
+            if (trace && phase != lastPhase) {
+                System.out.printf("  t=%.2f phase %d at (%.0f, %.0f)%n", w.levelTime(), phase, x, y);
+                lastPhase = phase;
+            }
+            step(w, DT);
+            CollisionTest.afterRouteStep.accept(w);
+        }
+        if (trace) System.out.printf("  end t=%.2f at (%.0f, %.0f) dead=%s finished=%s cause=%s%n",
+                w.levelTime(), p.x(), p.y(), w.isDead(), w.isFinished(), w.deathCause());
+        return w;
     }
 
     // --- helpers -------------------------------------------------------------
