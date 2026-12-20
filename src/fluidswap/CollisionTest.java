@@ -10,12 +10,6 @@ public final class CollisionTest {
     private static int passed = 0;
     private static int failed = 0;
 
-    /**
-     * Called after every step of the scripted level routes, so other tests
-     * (AudioTest) can watch a real playthrough. Does nothing by default.
-     */
-    static java.util.function.Consumer<World> afterRouteStep = w -> { };
-
     public static void main(String[] args) throws Exception {
         testIntersectsOverlapping();
         testNoCollisionWhenApart();
@@ -72,18 +66,12 @@ public final class CollisionTest {
         testEveryLevelValidates();
         testCurrentCarriesSwimmer();
         testGeyserLaunchesHigherThanBurst();
-        testLevel2IsBeatable();
-        testLevel2BackflowNeedsDash();
-        testLevel3IsBeatable();
-        testLevel3NeedsBothDashes();
         testWaterFormDrownsInLava();
         testFireFormDrownsInWater();
         testFireFormSwimsInLava();
         testFormToggleWithE();
         testFormSwitchInLiquidIsFatal();
         testRespawnResetsForm();
-        testLevel4IsBeatable();
-        testLevel4NeedsTheRightForms();
         testCoyoteJumpJustAfterLedge();
         testNoCoyoteJumpLongAfterLedge();
         testNoDoubleJumpFromCoyote();
@@ -101,17 +89,6 @@ public final class CollisionTest {
         testLevelFilesLoad();
         testLevelFileErrors();
         testLevelValidationNamesLines();
-        testLevel5IsBeatable();
-        testLevel5NeedsEveryMechanic();
-        testLevel5PearlRoute();
-        testEveryLevelHasOnePearl();
-        testMainRoutesSkipThePearl();
-        testLevel1IsBeatable();
-        testLevel1PearlNeedsADash();
-        testLevel2PearlRoute();
-        testLevel3PearlNeedsAnUnderwaterSlam();
-        testLevel4PearlNeedsAMidAirSwitch();
-        testLevel4BasinOutOfAFireballsJump();
 
         System.out.printf("%n%d passed, %d failed%n", passed, failed);
         if (failed > 0) {
@@ -1008,7 +985,7 @@ public final class CollisionTest {
         check("respawn mends the smashed block", !w.isDead() && w.blocks().contains(lid));
     }
 
-    // --- levels -----------------------------------------------------------
+    // --- levels (their scripted routes are in RouteTest) -------------------
 
     private static void testEveryLevelValidates() {
         for (int n = 0; n < Level.COUNT; n++) {
@@ -1019,154 +996,6 @@ public final class CollisionTest {
         check("level 2 has its own size (4000x1800)", l2.width() == 4000 && l2.height() == 1800);
         World l3 = Level.build(2);
         check("level 3 has its own size (3600x1800)", l3.width() == 3600 && l3.height() == 1800);
-    }
-
-    /**
-     * Drive level 3 with a scripted route at the game's 60 Hz tick:
-     * jump + dash the gap, slam the lid, swim under the wall, hop the urchin,
-     * climb the waterfall, then burst out and dash to the flag. Either dash can
-     * be withheld to show the gap is impassable without it.
-     */
-    static World playLevel3(boolean dashGap, boolean dashFinish) {
-        return playLevel3(dashGap, dashFinish, false, true);
-    }
-
-    /**
-     * As above; with {@code getPearl} the route detours for the hidden pearl:
-     * line up over the cracked tile between the cistern urchins, dive, slam
-     * (only if {@code slam}) and swim back up out of the pocket.
-     */
-    static World playLevel3(boolean dashGap, boolean dashFinish, boolean getPearl, boolean slam) {
-        World w = Level.build(2);
-        Player p = w.player;
-        double dt = 1 / 60.0;
-        int phase = 0;
-        double phaseTime = 0;
-        boolean dashed = false;
-        for (int i = 0; i < 60 * 60 && !w.isFinished() && !w.isDead(); i++) {
-            phaseTime += dt;
-            int prev = phase;
-            w.input().move(0);
-            w.input().holdUp(false); w.input().holdDown(false);
-            switch (phase) {
-                case 0 -> { w.input().move(1); if (p.x() >= 545 && p.onGround()) { w.input().pressJump(); phase = 1; } }
-                case 1 -> { w.input().move(1);
-                            if (dashGap && !dashed && p.vy() > -60) { w.input().pressDash(); dashed = true; }
-                            if (p.onGround() && p.x() > 840) phase = 2; }
-                case 2 -> { w.input().move(1); if (p.x() >= 1170) phase = 3; }
-                case 3 -> { if (p.onGround() && Math.abs(p.vx()) < 1) { w.input().pressJump(); phase = 4; } }
-                case 4 -> { if (phaseTime > 0.15) { w.input().pressSlam(); phase = 5; } }
-                case 5 -> { if (p.inWater() && p.y() > 1210) phase = 6; }
-                case 6 -> { if (p.y() < 1300) w.input().holdDown(true); else w.input().move(1);
-                            if (p.x() > 1380) phase = getPearl ? 20 : 7; }
-                case 7 -> { w.input().move(1); w.input().holdUp(p.y() > 1360); if (p.x() > 1860) phase = 8; }
-                case 8 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() > 1900) phase = 9; }
-                case 9 -> { w.input().move(1); if (p.x() >= 2010 && p.onGround()) { w.input().pressJump(); phase = 10; } }
-                case 10 -> { w.input().move(1); if (p.onGround() && p.x() > 2140) phase = 11; }
-                case 11 -> { w.input().move(1); if (p.x() >= 2225 && p.onGround()) { w.input().pressJump(); phase = 12; } }
-                case 12 -> { w.input().move(1); if (p.inWater()) phase = 13; }
-                case 13 -> { w.input().move(p.x() < 2700 ? 1 : 0); w.input().holdUp(p.y() > 900);
-                             if (p.x() >= 2690) phase = 14; }
-                case 14 -> { w.input().holdUp(true); if (!p.onWaterfall() && p.inWater() && p.y() < 560) phase = 15; }
-                case 15 -> { w.input().move(1); if (p.x() > 2950) phase = 16; }
-                case 16 -> { w.input().move(1); w.input().holdUp(true);
-                             if (!p.inWater() && p.y() < 300) { phase = 17; dashed = false; } }
-                case 17 -> { w.input().move(1);
-                             if (dashFinish && !dashed && p.vy() > -100) { w.input().pressDash(); dashed = true; } }
-                // The pearl: line up over the cracked tile between the urchins, dive, slam.
-                case 20 -> { w.input().move(p.x() < 1615 ? 1 : 0); w.input().holdUp(p.y() > 1340);
-                             if (p.x() >= 1612 && Math.abs(p.vx()) < 30) phase = 21; }
-                case 21 -> { w.input().move(p.x() < 1617 ? 1 : p.x() > 1623 ? -1 : 0); w.input().holdDown(true);
-                             if (p.y() >= 1380) { if (slam) w.input().pressSlam(); phase = 22; } }
-                case 22 -> { w.input().holdDown(true); if (w.carryingPearl() || phaseTime > 2) phase = 23; }
-                // Back up out of the pocket, then on along the usual route.
-                case 23 -> { w.input().holdUp(true); if (p.y() < 1340) phase = 7; }
-                default -> { }
-            }
-            if (phase != prev) phaseTime = 0;
-            step(w, dt);
-            afterRouteStep.accept(w);
-        }
-        return w;
-    }
-
-    /**
-     * Drive level 2 (The Undertow) at the game's 60 Hz tick: drift through the
-     * rapids changing depth around the baffles, ride the geyser up to the
-     * ledge, dash upstream through the backflow, then burst out to the flag.
-     * With {@code dash} false the backflow must be swum against unaided.
-     */
-    static World playLevel2(boolean dash, double seconds) {
-        return playLevel2(dash, false, seconds);
-    }
-
-    /**
-     * As above; with {@code getPearl} the route detours into the roof alcove
-     * for the hidden pearl: once past the hole, hold up and right and let the
-     * backflow carry you back under it, then dive out and carry on.
-     */
-    static World playLevel2(boolean dash, boolean getPearl, double seconds) {
-        World w = Level.build(1);
-        Player p = w.player;
-        double dt = 1 / 60.0;
-        double far = 0; // furthest x reached, so backing off doesn't undo progress
-        int alcove = 0; // 0 not yet, 1 rising into it, 2 leaving it, 3 done
-        for (int i = 0; i < seconds * 60 && !w.isFinished() && !w.isDead(); i++) {
-            w.input().move(0);
-            w.input().holdUp(false); w.input().holdDown(false);
-            double y = p.y();
-            far = Math.max(far, p.x());
-            double x = far;
-            if (getPearl && alcove == 0 && far >= 3070 && p.inWater() && p.x() < 3300) alcove = 1;
-            if (alcove == 1) {
-                w.input().move(1);                                   // past the hole: drift back under it
-                w.input().holdUp(true);
-                if (w.carryingPearl()) alcove = 2;
-            } else if (alcove == 2) {
-                w.input().holdDown(true);                              // back down into the backflow
-                if (p.y() > 470) alcove = 3;
-            } else if (!p.inWater() && x < 1800 && p.y() < 760) {
-                w.input().move(1);                                   // walk off into the rapids
-            } else if (x < 1800) {
-                // Rapids: drift with the current, changing depth around the baffles.
-                double want = x < 940 ? 990 : x < 1320 ? 800 : 990;
-                if (Math.abs(y - want) > 20) {
-                    w.input().holdUp(y > want);
-                    w.input().holdDown(y < want);
-                }
-            } else if (x < 2260 || !p.inWater() && x < 3300) {
-                w.input().move(1);                                   // geyser, then the ledge
-                w.input().holdUp(p.inWater());
-            } else if (x < 3320) {
-                // Backflow: line up with the next gap, then dash upstream.
-                double want = x < 2840 ? 470 : x < 3090 ? 575 : 470;
-                w.input().move(1);
-                if (Math.abs(y - want) > 12) {
-                    w.input().holdUp(y > want);
-                    w.input().holdDown(y < want);
-                } else if (dash) {
-                    w.input().pressDash();
-                }
-            } else {
-                w.input().move(1);                                   // exit pool: out to the flag
-                w.input().holdUp(true);
-            }
-            step(w, dt);
-            afterRouteStep.accept(w);
-        }
-        return w;
-    }
-
-    private static void testLevel2IsBeatable() {
-        World w = playLevel2(true, 60);
-        check("scripted route completes level 2 (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
-    }
-
-    private static void testLevel2BackflowNeedsDash() {
-        World w = playLevel2(false, 60);
-        check("level 2's backflow can't be swum without dashing (at "
-                + round(w.player.x()) + ")", !w.isFinished() && !w.isDead() && w.player.x() < 2600);
     }
 
     private static void testCurrentCarriesSwimmer() {
@@ -1195,10 +1024,6 @@ public final class CollisionTest {
         throw new AssertionError("level 2 has no geyser");
     }
 
-    // The top of level 4's pearl basin rim (its right wall, in levels/level4.txt):
-    // below a water burst's peak, above a jump's.
-    static final double L4_BASIN_RIM = 846;
-
     private static void testGeyserLaunchesHigherThanBurst() {
         // Holding up in an upwelling column exits faster than the normal burst.
         Player p = new Player(100, 1950, 20);
@@ -1212,152 +1037,6 @@ public final class CollisionTest {
         }
         check("geyser exit outpaces the surface burst (up=" + round(-peakUp) + ")",
                 -peakUp > World.WATER_EXIT_JUMP_SPEED + 100);
-    }
-
-    private static void testLevel3IsBeatable() {
-        World w = playLevel3(true, true);
-        check("scripted route completes level 3 (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
-        check("the route smashed the cracked lid", blocksBroken(w) == 1);
-    }
-
-    private static void testLevel3NeedsBothDashes() {
-        check("level 3's first gap can't be cleared without a dash", playLevel3(false, true).isDead());
-        check("level 3's finish can't be reached without a dash", playLevel3(true, false).isDead());
-    }
-
-    /**
-     * Scripted route through level 5 at 60 Hz. {@code switches}: how many
-     * times the route may use E (it needs 3, or 5 for the pearl); {@code dash}: dash up the lava backflow;
-     * {@code getPearl}: detour through the cracked tile under the last lava pool.
-     */
-    static World playLevel5(int switches, boolean dash, boolean getPearl) {
-        World w = Level.build(4);
-        Player p = w.player;
-        double dt = 1 / 60.0;
-        double far = 0;
-        int phase = 0;     // see the comments below
-        int timer = 0;
-        for (int i = 0; i < 90 * 60 && !w.isFinished() && !w.isDead(); i++) {
-            World.Input in = w.input();
-            in.move(0);
-            in.holdUp(false);
-            in.holdDown(false);
-            far = Math.max(far, p.x());
-            double x = p.x(), y = p.y();
-            boolean switchForms = count(w, WorldEvent.FormSwitched.class) < switches;
-            if (phase == 0) {
-                // Spawn: become the fireball, walk onto the middle of the lid.
-                if (switchForms && p.form() == Player.Form.WATER) in.pressForm();
-                if (x < 676) in.move(1);
-                else if (p.onGround() && Math.abs(p.vx()) < 1) { in.pressJump(); phase = 1; timer = 0; }
-            } else if (phase == 1) {
-                // Jump, then slam through the lid.
-                if (++timer == 12) in.pressSlam();
-                if (y > 1040) phase = 2;
-            } else if (phase == 2) {
-                // Backflow: line up with the next gap, then dash upstream.
-                double want = far < 1300 ? 1070 : far < 1560 ? 1165 : 1120;
-                in.move(1);
-                if (Math.abs(y - want) > 10) {
-                    in.holdUp(y > want);
-                    in.holdDown(y < want);
-                } else if (dash) {
-                    in.pressDash();
-                }
-                if (x > 1820) phase = 3;
-            } else if (phase == 3) {
-                // Geyser: ride it up, then drift onto ledge D.
-                in.holdUp(p.inWater());
-                if (!p.inWater() && y < 420) in.move(1);
-                if (p.onGround() && x > 1960 && y < 440) phase = 4;
-            } else if (phase == 4) {
-                // Ledge D: become the water ball, leap into the curtain, cross it.
-                if (switchForms && p.form() == Player.Form.FIRE) in.pressForm();
-                in.move(1);
-                if (p.onGround() && x > 2300) in.pressJump();
-                if (p.onGround() && x > 2540) phase = 5;
-            } else if (phase == 5) {
-                // Ledge E: back to the fireball, into the last pool.
-                if (switchForms && p.form() == Player.Form.WATER && p.onGround()) in.pressForm();
-                in.move(1);
-                if (p.inWater()) phase = getPearl ? 6 : 9;
-            } else if (phase == 6) {
-                // Pearl: dive to the cracked tile, rise a little and slam.
-                in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
-                in.holdDown(true);
-                if (p.onGround() && Math.abs(x - 3090) < 10) { phase = 7; timer = 0; }
-            } else if (phase == 7) {
-                in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
-                if (++timer < 10) in.holdUp(true);
-                else if (timer == 10) in.pressSlam();
-                if (y > 820 && !p.inWater()) phase = 8; // fell out through the tile
-            } else if (phase == 8) {
-                // Water ball for the pocket; out of it, fireball for the lava.
-                in.move(Math.abs(x - 3090) < 6 ? 0 : x < 3090 ? 1 : -1);
-                if (switchForms) {
-                    boolean overPocket = y > 820 && !p.inWater();
-                    if (overPocket && p.form() == Player.Form.FIRE && !w.carryingPearl()) in.pressForm();
-                    if (overPocket && p.form() == Player.Form.WATER && w.carryingPearl()
-                            && p.vy() < 0 && y < 915) in.pressForm();
-                }
-                in.holdUp(w.carryingPearl());
-                if (!w.carryingPearl()) in.holdDown(true);
-                if (w.carryingPearl() && p.form() == Player.Form.FIRE && p.inWater() && y < 800) phase = 9;
-            } else {
-                // Swim for the far wall near the surface and burst out to the flag.
-                in.move(1);
-                in.holdUp(true);
-            }
-            step(w, dt);
-            afterRouteStep.accept(w);
-        }
-        return w;
-    }
-
-    private static void testLevel5IsBeatable() {
-        World w = playLevel5(3, true, false);
-        check("scripted route completes level 5 (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
-        check("the level 5 route smashed the lid", blocksBroken(w) == 1);
-        check("the level 5 route switched forms 3 times (" + count(w, WorldEvent.FormSwitched.class) + ")",
-                count(w, WorldEvent.FormSwitched.class) == 3);
-    }
-
-    private static void testLevel5NeedsEveryMechanic() {
-        World noForms = playLevel5(0, true, false);
-        check("level 5's lid drops the water ball into lava", noForms.isDead()
-                && noForms.deathCause() == World.DeathCause.BOILED && noForms.player.x() < 800);
-        World fireCurtain = playLevel5(1, true, false);
-        check("level 5's waterfall curtain douses the fireball (at " + round(fireCurtain.player.x()) + ")",
-                fireCurtain.isDead() && fireCurtain.deathCause() == World.DeathCause.DOUSED
-                        && fireCurtain.player.x() > 2300 && fireCurtain.player.x() < 2560);
-        World waterLast = playLevel5(2, true, false);
-        check("level 5's last pool boils the water ball", waterLast.isDead()
-                && waterLast.deathCause() == World.DeathCause.BOILED && waterLast.player.x() > 2880);
-        World noDash = playLevel5(3, false, false);
-        check("level 5's lava backflow can't be swum without dashing (at "
-                + round(noDash.player.x()) + ")", !noDash.isFinished() && noDash.player.x() < 1100);
-    }
-
-    private static void testLevel5PearlRoute() {
-        World w = playLevel5(5, true, true);
-        check("level 5's pearl route reaches the flag with the pearl (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")",
-                w.isFinished() && w.carryingPearl());
-        check("the pearl route smashed both cracked slabs", blocksBroken(w) == 2);
-        check("the pearl route switched forms 5 times (" + count(w, WorldEvent.FormSwitched.class) + ")",
-                count(w, WorldEvent.FormSwitched.class) == 5);
-        World noFallSwitch = playLevel5(3, true, true);
-        check("level 5's pocket douses a fireball that doesn't switch on the way down",
-                noFallSwitch.isDead() && noFallSwitch.deathCause() == World.DeathCause.DOUSED
-                        && noFallSwitch.player.y() > 900);
-        World noRiseSwitch = playLevel5(4, true, true);
-        check("level 5's pool boils a water ball that doesn't switch on the way up",
-                noRiseSwitch.isDead() && noRiseSwitch.deathCause() == World.DeathCause.BOILED
-                        && noRiseSwitch.player.y() > 780);
-        check("level 5's main route doesn't pick up the pearl",
-                count(playLevel5(3, true, false), WorldEvent.PearlCollected.class) == 0);
     }
 
     // --- forms and liquids -----------------------------------------------
@@ -1429,85 +1108,6 @@ public final class CollisionTest {
         check("fell into the hazard", w.isDead());
         simulate(w, World.DEATH_DURATION + 0.2);
         check("respawn starts as the water ball", !w.isDead() && p.form() == Player.Form.WATER);
-    }
-
-    // --- levels -----------------------------------------------------------
-
-    /**
-     * Drive level 4 with a scripted route: switch to fireball, swim the lava
-     * pit, switch to water, swim the water pit, switch to fireball, swim the
-     * last lava pit, then jump to the flag. With {@code switchForms} false the
-     * player never toggles, so the first pit must kill.
-     */
-    static World playLevel4(boolean switchForms) {
-        return playLevel4(switchForms, false, true);
-    }
-
-    /**
-     * As above; with {@code getPearl} the route detours for the hidden pearl
-     * in the lava basin over ledge B: dive in pit B, burst straight up beside
-     * the basin, drift left over its rim and (only if {@code midAirSwitch})
-     * become the fireball in mid-air, then burst out over its tall left wall
-     * back onto ledge B and carry on.
-     */
-    static World playLevel4(boolean switchForms, boolean getPearl, boolean midAirSwitch) {
-        World w = Level.build(3);
-        Player p = w.player;
-        double dt = 1 / 60.0;
-        int phase = 0;
-        boolean pressed = false;
-        for (int i = 0; i < 60 * 90 && !w.isFinished() && !w.isDead(); i++) {
-            w.input().move(0);
-            w.input().holdUp(false); w.input().holdDown(false);
-            boolean wantForm = false;
-            switch (phase) {
-                case 0 -> { wantForm = switchForms; w.input().move(1); if (p.x() >= 620) phase = 1; }
-                case 1 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 1090) phase = 2; }
-                case 2 -> { wantForm = switchForms; w.input().move(1);
-                            if (p.x() >= 1395) phase = getPearl && !w.carryingPearl() ? 30 : 3; }
-                case 3 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 1890) phase = 4; }
-                case 4 -> { wantForm = switchForms; w.input().move(1); if (p.x() >= 2235) phase = 5; }
-                case 5 -> { w.input().move(1); w.input().holdUp(true); if (p.onGround() && p.x() >= 2730) phase = 6; }
-                case 6 -> { w.input().move(1); if (p.x() >= 2990 && p.onGround()) { w.input().pressJump(); phase = 7; } }
-                case 7 -> { w.input().move(1); if (p.onGround() && p.x() > 3130) phase = 8; }
-                case 8 -> { w.input().move(1); }
-                // The pearl: dive in pit B and burst straight up beside the basin...
-                case 30 -> { w.input().holdDown(true); w.input().move(p.x() < 1425 ? 1 : p.x() > 1435 ? -1 : 0);
-                             if (p.y() > 1150) phase = 31; }
-                case 31 -> { w.input().holdUp(true); w.input().move(p.x() < 1425 ? 1 : p.x() > 1435 ? -1 : 0);
-                             if (!p.inWater() && p.y() < 1000) phase = 32; }
-                // ...drift left over the rim and become the fireball in mid-air...
-                case 32 -> { w.input().move(-1);
-                             wantForm = midAirSwitch && p.left() < 1400 && p.bottom() < L4_BASIN_RIM;
-                             if (p.form() == Player.Form.FIRE || p.inWater()) phase = 33; }
-                case 33 -> { w.input().move(-1); if (w.carryingPearl()) phase = 34; }
-                // ...then burst out over the tall left wall onto ledge B, and carry on.
-                case 34 -> { w.input().holdUp(p.inWater()); w.input().move(p.bottom() < 760 || !p.inWater() ? -1 : 0);
-                             if (p.onGround()) phase = 2; }
-                default -> { }
-            }
-            // Press E once per pit, at the moment the phase asks for it.
-            if (wantForm && !pressed) {
-                w.input().pressForm();
-                pressed = true;
-            } else if (!wantForm) {
-                pressed = false;
-            }
-            step(w, dt);
-            afterRouteStep.accept(w);
-        }
-        return w;
-    }
-
-    private static void testLevel4IsBeatable() {
-        World w = playLevel4(true);
-        check("scripted route completes level 4 (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
-        check("the route toggled the form three times", count(w, WorldEvent.FormSwitched.class) == 3);
-    }
-
-    private static void testLevel4NeedsTheRightForms() {
-        check("level 4's first lava pit kills the water ball", playLevel4(false).isDead());
     }
 
     // --- helpers ---------------------------------------------------------
@@ -1709,127 +1309,6 @@ public final class CollisionTest {
         check("the first find is recorded", st.recordPearl(2) && st.pearlFound(2));
         check("finding it again isn't new", !st.recordPearl(2));
         check("pearls are counted per level", st.pearlsFound(4) == 1 && !st.pearlFound(1));
-    }
-
-    private static void testEveryLevelHasOnePearl() {
-        for (int i = 0; i < Level.COUNT; i++) {
-            check("level " + (i + 1) + " has exactly one pearl", Level.build(i).pearls().size() == 1);
-        }
-    }
-
-    private static void testMainRoutesSkipThePearl() {
-        check("level 1's main route doesn't pass the pearl", !playLevel1(false, true).carryingPearl());
-        check("level 2's main route doesn't pass the pearl", !playLevel2(true, 60).carryingPearl());
-        check("level 3's main route doesn't pass the pearl", !playLevel3(true, true).carryingPearl());
-        check("level 4's main route doesn't pass the pearl", !playLevel4(true).carryingPearl());
-    }
-
-    /**
-     * Drive level 1 (The Floating Pools) at 60 Hz: burst out of square 1 to
-     * square 2, climb the waterfall into square 3, then burst out to the flag.
-     * With {@code getPearl} it first tries once for the pearl: burst out of
-     * square 3's left edge drifting left and (only if {@code dash}) dash near
-     * the top of the rise, then steer back over square 2 and go round again.
-     */
-    static World playLevel1(boolean getPearl, boolean dash) {
-        World w = Level.build(0);
-        Player p = w.player;
-        double dt = 1 / 60.0;
-        int phase = 0, tries = 0;
-        boolean dashed = false;
-        for (int i = 0; i < 60 * 90 && !w.isFinished() && !w.isDead(); i++) {
-            w.input().move(0);
-            w.input().holdUp(false); w.input().holdDown(false);
-            double x = p.x(), y = p.y();
-            switch (phase) {
-                // Square 1: up off the bar, over to its right edge, burst out toward square 2.
-                case 0 -> { w.input().holdUp(y > 1000); w.input().move(x < 740 ? 1 : 0); if (x >= 740) phase = 1; }
-                case 1 -> { w.input().holdUp(true); w.input().move(y < 930 ? 1 : 0); if (!p.inWater()) phase = 2; }
-                case 2 -> { w.input().move(1); if (p.inWater()) phase = 3; }
-                // Square 2: to the waterfall at its right end, and climb into square 3.
-                case 3 -> { w.input().move(x < 1390 ? 1 : 0); w.input().holdUp(y > 1000); if (p.onWaterfall()) phase = 4; }
-                case 4 -> { w.input().holdUp(true);
-                            if (!p.onWaterfall() && p.inWater()) phase = getPearl && tries == 0 ? 10 : 5; }
-                // Square 3: swim right staying high, then burst out to the flag.
-                case 5 -> { w.input().move(1); w.input().holdUp(y > 520 || x > 1940); if (!p.inWater() && x > 1960) phase = 6; }
-                case 6 -> { w.input().move(1); }
-                // The pearl: burst out drifting left, dash near the top of the rise...
-                case 10 -> { tries = 1; w.input().holdUp(true); w.input().move(y < 470 ? -1 : 0);
-                             if (!p.inWater()) { phase = 11; dashed = false; } }
-                // ...then steer back over square 2 and go round again.
-                case 11 -> { w.input().move(dashed && !p.dashing() || !dash && p.vy() > 0 ? 1 : -1);
-                             if (dash && !dashed && p.vy() > -80) { w.input().pressDash(); dashed = true; }
-                             if (p.inWater()) phase = x < 860 ? 0 : 3; }
-                default -> { }
-            }
-            step(w, dt);
-            afterRouteStep.accept(w);
-        }
-        return w;
-    }
-
-    private static void testLevel1IsBeatable() {
-        World w = playLevel1(false, true);
-        check("scripted route completes level 1 (dead=" + w.isDead() + ", at "
-                + round(w.player.x()) + "," + round(w.player.y()) + ")", w.isFinished());
-        check("level 1's route lights the lantern by the top pool",
-                count(w, WorldEvent.CheckpointReached.class) == 1);
-    }
-
-    private static void testLevel1PearlNeedsADash() {
-        World w = playLevel1(true, true);
-        check("level 1: burst + dash reaches the pearl and carries it to the flag", w.isFinished() && w.carryingPearl());
-        World nd = playLevel1(true, false);
-        check("level 1: the same burst without the dash misses the pearl (and still finishes)",
-                nd.isFinished() && !nd.carryingPearl());
-    }
-
-    private static void testLevel2PearlRoute() {
-        World w = playLevel2(true, true, 90);
-        check("level 2: dashing past the alcove and drifting back up into it gets the pearl to the flag",
-                w.isFinished() && w.carryingPearl());
-    }
-
-    private static void testLevel3PearlNeedsAnUnderwaterSlam() {
-        World w = playLevel3(true, true, true, true);
-        check("level 3: slamming the cracked tile between the urchins gets the pearl to the flag",
-                w.isFinished() && w.carryingPearl() && blocksBroken(w) == 2);
-        World ns = playLevel3(true, true, true, false);
-        check("level 3: diving onto the tile without slamming doesn't break it",
-                ns.isFinished() && !ns.carryingPearl() && blocksBroken(ns) == 1);
-    }
-
-    private static void testLevel4PearlNeedsAMidAirSwitch() {
-        World w = playLevel4(true, true, true);
-        check("level 4: water burst + mid-air switch into the lava basin gets the pearl to the flag",
-                w.isFinished() && w.carryingPearl());
-        World ns = playLevel4(true, true, false);
-        check("level 4: dropping into the basin as the water ball boils",
-                ns.isDead() && ns.deathCause() == World.DeathCause.BOILED);
-    }
-
-    private static void testLevel4BasinOutOfAFireballsJump() {
-        // A fireball jumping anywhere along ledge B, either way, never reaches
-        // the basin: it is the burst out of pit B that rises above the rim.
-        double dt = 1 / 60.0;
-        boolean reached = false;
-        for (double x = 1100; x <= 1380; x += 20) {
-            for (int dir : new int[] {-1, 1}) {
-                World w = Level.build(3);
-                Player p = w.player;
-                p.setForm(Player.Form.FIRE);
-                p.setX(x);
-                p.setY(980);
-                step(w, dt);
-                w.input().pressJump();
-                for (int i = 0; i < 90 && !w.isDead(); i++) {
-                    w.input().move(dir);
-                    step(w, dt);
-                }
-                reached |= w.carryingPearl() || p.inWater() && p.y() < 940; // in the basin, not pit A
-            }
-        }
-        check("level 4: no fireball jump from ledge B reaches the lava basin", !reached);
     }
 
     /** World reports each step's happenings as events, and its state is read-only. */

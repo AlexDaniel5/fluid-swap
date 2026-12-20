@@ -69,7 +69,35 @@ A running list of what has been done and what is still worth doing.
   `levelN.txt` files, and a `levels` folder beside the JAR already overrides
   the bundled ones, so no change was needed there.)
 
+### Cycle 7: polish and upkeep
+- Colour-blind sigils: braziers and gates now pair by a shape *and* a colour
+  (`Sigil`), assigned per level in order of appearance, so no two sets in a
+  level share one (the old hashed gems could: level 7's 'a' and 'f' were
+  both amethyst). Okabe-Ito colours; a test simulates protanopia,
+  deuteranopia and tritanopia (Machado 2009) and requires dE >= 15 between
+  every pair (old palette: 9.4 under deuteranopia). Dark-opening gates show
+  a black plaque. The validator refuses more than six ids in a level.
+- Lower CPU: the 2 ms Swing timer is replaced by a loop thread that sleeps
+  until each 1/60 s step is due (`FrameClock`: parks, then yields for the
+  last stretch it has learnt the OS timer misses). Drawing is most of the
+  cost, so a background window draws at a quarter rate and a minimised one
+  not at all. Measured under WSLg: a background window went from 32% to 17%
+  of a core; a focused one is about the same as before (drawing dominates).
+- Gamepad support with no libraries: Linux joystick devices
+  (`/dev/input/js*`, Xbox and PlayStation numbering), Windows XInput through
+  `java.lang.foreign` called by reflection (Java 22+; the game still builds
+  and runs on 17). Hot-plug, toasts, pause on unplug; menus driven by the
+  pad; ←/→ + Enter on the level select for the keyboard too. Tested with
+  synthetic events and a real `clock_gettime` call through the same native
+  path; not yet tried with a physical pad.
+- CI: GitHub Actions runs `./run.sh test` and builds the JAR on Java 17,
+  21 and 25.
+- Split: per-medium movement (`PlayerMotion`) out of `World` (1072 -> 914
+  lines), and the level routes (1-7) out of `CollisionTest` and
+  `FeatureTest` into `RouteTest`. The suites' output is unchanged apart from
+  the moved lines.
+
 ## Next up
 
-- Gamepad support
-- Colour-blind check of the brazier/gate gem palette
+- Try the gamepad on real hardware (Xbox and PlayStation, Linux and Windows)
+- macOS gamepads (would need IOKit through `java.lang.foreign`)

@@ -159,11 +159,8 @@ public final class World {
     // The level's par (gold-medal) time in seconds, or 0 if it has none.
     private double par;
 
-    // Whether the last move landed on a one-way platform (a slam can't smash
-    // through one). A slam smashes the floor only when every block under the
-    // feet is CRACKED.
-    private boolean onPlatform;
-    // Feet within this distance of a block's top count as standing on it.
+    // A slam smashes the floor only when every block under the feet is
+    // CRACKED (and not a one-way platform). Feet within this distance of a block's top count as standing on it.
     private static final double SUPPORT_TOLERANCE = 0.5; // px
     // CRACKED blocks smashed by a slam; put back on respawn/restart so a death
     // can't leave the level unwinnable or permanently opened.
@@ -206,9 +203,8 @@ public final class World {
     }
 
     private final Input input = new Input();
-    private double coyoteTimer;  // > 0: recently grounded, a jump still works
-    private double jumpBuffer;   // > 0: a recent jump press is waiting to fire
-    private boolean jumpRising;  // rising from a ground jump that can still be cut short
+    // Per-medium movement, jumps and collision (see PlayerMotion).
+    private final PlayerMotion motion;
 
     // What happened during the last step (see WorldEvent); cleared as each
     // step begins.
@@ -249,6 +245,7 @@ public final class World {
         this.player = player;
         this.spawnX = player.x();
         this.spawnY = player.y();
+        this.motion = new PlayerMotion(player, blocks, gates, platforms);
     }
 
     public double spawnX() { return spawnX; }
@@ -343,10 +340,7 @@ public final class World {
      * by it, so it uses the normal water/land/air value.
      */
     public double activeMoveSpeed() {
-        if (player.inWater()) {
-            return WATER_SPEED;
-        }
-        return player.onGround() ? LAND_SPEED : AIR_SPEED;
+        return motion.moveSpeed();
     }
 
     /** Advance the simulation by {@code dt} seconds. */
@@ -365,8 +359,7 @@ public final class World {
             // so the level can't be disturbed or the goal re-triggered.
             finishElapsed += dt;
             input.clearAll(); // ignored until play resumes
-            jumpBuffer = coyoteTimer = 0;
-            jumpRising = false;
+            motion.forgetJump();
             player.setDashTime(0);
             player.setSlamBoost(0);
             player.setVel(0, 0);
@@ -388,8 +381,7 @@ public final class World {
             // respawn once the effect has played out (an urchin death waits for retry()).
             deathElapsed += dt;
             input.clearAll(); // ignored until play resumes
-            jumpBuffer = coyoteTimer = 0;
-            jumpRising = false;
+            motion.forgetJump();
             player.setDashTime(0);
             player.setSlamBoost(0);
             player.setVel(0, 0);
@@ -404,7 +396,7 @@ public final class World {
 
         // Remember a jump press for a moment, so one made just before landing
         // (or between two steps) still fires.
-        jumpBuffer = input.jump ? JUMP_BUFFER : Math.max(0, jumpBuffer - dt);
+        motion.bufferJump(input.jump, dt);
         input.jump = false;
 
         // E toggles the form. It is applied before the medium is read, so the
@@ -434,66 +426,21 @@ public final class World {
         updateSlam(dt);
         if (!player.dashing()) {
             // Ease horizontal velocity toward the intended speed for this medium.
-            player.setVx(steerHorizontal(player.vx(), input.moveDir * activeMoveSpeed() + flowX, dt));
+            motion.steer(input.moveDir, flowX, dt);
         }
 
         Player.Medium medium = player.medium();
         boolean wasGrounded = player.onGround();
         if (player.dashing()) {
-            // Mid-dash: a straight horizontal line. Gravity, swimming and
-            // climbing are all suspended, and jump input is ignored.
-            player.setVx(player.facing() * DASH_SPEED);
-            player.setVy(0);
-            player.setOnGround(false);
-            jumpRising = false;
+            motion.dash();
         } else if (medium == Player.Medium.WATERFALL) {
-            // Cling to the rushing water: climb slowly up/down, or slip gently.
-            // Gravity is ignored while clinging.
-            if (input.up && !input.down) {
-                player.setVy(-CLIMB_SPEED);
-            } else if (input.down && !input.up) {
-                player.setVy(CLIMB_SPEED);
-            } else {
-                player.setVy(WATERFALL_SLIP);
-            }
-            player.setOnGround(false);
-            jumpBuffer = coyoteTimer = 0;
-            jumpRising = false;
+            motion.climb(input.up, input.down);
         } else if (medium == Player.Medium.WATER) {
-            // Swimming. Holding up/down eases the vertical velocity toward a
-            // target ascent/dive speed at a fixed acceleration, so reversing
-            // (ascend -> dive) is a gradual turn that takes longer the faster
-            // you were going — no sudden snap. With no input the body sinks
-            // gently under reduced, damped gravity.
-            // A vertical current offsets all of it (drag pulls toward the flow).
-            if (input.up && !input.down) {
-                player.setVy(approach(player.vy(), -WATER_SWIM_UP_SPEED + flowY, WATER_SWIM_ACCEL * dt));
-            } else if (input.down && !input.up) {
-                player.setVy(approach(player.vy(), WATER_SWIM_DOWN_SPEED + flowY, WATER_SWIM_ACCEL * dt));
-            } else {
-                player.setVy(player.vy() + (GRAVITY * WATER_GRAVITY_SCALE * dt));
-                player.setVy(player.vy() + ((flowY - player.vy()) * Math.min(1.0, WATER_DRAG * dt)));
-            }
-            jumpBuffer = coyoteTimer = 0; // the surface burst is how you leave water
-            jumpRising = false;
-        } else {
-            // On land/air: a jump is a single impulse off the ground, or off
-            // the ledge just walked off (coyote time).
-            if (jumpBuffer > 0 && (player.onGround() || coyoteTimer > 0)) {
-                player.setVy(-JUMP_SPEED);
-                player.setOnGround(false);
-                jumpBuffer = coyoteTimer = 0;
-                jumpRising = true;
-                events.add(new WorldEvent.Jumped(player.form()));
-            }
-            if (jumpRising && (player.vy() >= 0 || input.jumpReleased)) {
-                // Let go mid-rise: cap the climb (once), so a tap is a short hop.
-                player.setVy(Math.max(player.vy(), -JUMP_CUT_SPEED));
-                jumpRising = false;
-            }
-            player.setVy(player.vy() + (GRAVITY * dt));
+            motion.swim(input.up, input.down, flowY, dt);
+        } else if (motion.landOrAir(input.jumpReleased, dt)) {
+            events.add(new WorldEvent.Jumped(player.form()));
         }
-        player.setVy(Math.min(player.vy(), MAX_FALL_SPEED));
+        motion.capFall();
 
         // While slamming, the decaying boost rides on top of the normal fall for
         // this move (it is taken back off afterwards, so the medium's own
@@ -505,17 +452,7 @@ public final class World {
 
         double fallSpeed = player.vy(); // before the landing zeroes it
         // Integrate and collide in small substeps so fast motion can't tunnel.
-        player.setOnGround(false);
-        onPlatform = false;
-        double dx = player.vx() * dt, dy = player.vy() * dt;
-        double maxStep = Math.max(1e-6, player.radius() * MAX_SUBSTEP_FRACTION);
-        int substeps = Math.max(1, (int) Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / maxStep));
-        double subDt = dt / substeps;
-        for (int i = 0; i < substeps; i++) {
-            // Re-read velocity each substep: a wall or floor hit zeroes it, and
-            // the remaining substeps must not keep driving into the surface.
-            moveAndCollide(player.vx() * subDt, player.vy() * subDt);
-        }
+        motion.move(dt);
 
         // Re-evaluate region state after moving so it is accurate for rendering.
         player.setInWater(overlapsOwnLiquid());
@@ -581,7 +518,7 @@ public final class World {
 
         // Standing on something refills coyote time; in the air it runs out.
         // (A slam's bounce leaves onGround false, so it grants none.)
-        coyoteTimer = player.onGround() ? COYOTE_TIME : Math.max(0, coyoteTimer - dt);
+        motion.updateCoyote(dt);
 
         // Touching a pearl picks it up (before the hazard checks below, so a
         // pickup on the same step as a death still shows, then drops with it).
@@ -617,8 +554,7 @@ public final class World {
                 player.setSlamCooldown(WISP_SLAM_COOLDOWN);
                 player.setSlamReady(true);
                 player.setDashReady(true);
-                coyoteTimer = jumpBuffer = 0;
-                jumpRising = false;
+                motion.forgetJump();
                 events.add(new WorldEvent.WispPopped(wisp.x(), wisp.y()));
             } else {
                 wispKill = true;
@@ -703,8 +639,7 @@ public final class World {
             player.setSlamBoost(SLAM_SPEED);
             player.setVy(Math.max(0, player.vy())); // kill any rise: straight down
             player.setSlamReady(false);
-            jumpBuffer = coyoteTimer = 0;
-            jumpRising = false;
+            motion.forgetJump();
             events.add(new WorldEvent.SlamStarted(player.x(), player.y()));
         }
         input.slam = false;
@@ -731,7 +666,7 @@ public final class World {
      * means the floor holds (and the slam bounces as usual).
      */
     private boolean smashCrackedFloor() {
-        if (onPlatform) {
+        if (motion.onPlatform()) {
             return false;
         }
         for (Gate g : gates) {
@@ -863,8 +798,7 @@ public final class World {
 
     /** Return the player to the respawn point with cleared motion/medium state. */
     private void respawn() {
-        jumpBuffer = coyoteTimer = 0;
-        jumpRising = false;
+        motion.forgetJump();
         dead = false;
         deathElapsed = 0;
         blocks.addAll(brokenBlocks); // mend any floors smashed this life
@@ -917,60 +851,6 @@ public final class World {
         }
     }
 
-    /**
-     * Move the player by (dx, dy) and resolve it against solid blocks and
-     * one-way platforms. Sets {@code onGround} if anything is landed on; the
-     * caller clears it once per step, before the first substep.
-     */
-    private void moveAndCollide(double dx, double dy) {
-        double prevBottom = player.bottom(); // feet before this substep (one-way platforms)
-        player.moveBy(dx, dy);
-
-        for (Rect b : solids()) {
-            Collision.Hit hit = Collision.resolve(player, b);
-            if (!hit.collided) {
-                continue;
-            }
-            player.moveBy(hit.pushX, hit.pushY);
-
-            // Cancel velocity into the surface.
-            if (hit.normalX != 0 && Math.signum(player.vx()) == -Math.signum(hit.normalX)) {
-                player.setVx(0);
-            }
-            if (hit.normalY != 0 && Math.signum(player.vy()) == -Math.signum(hit.normalY)) {
-                player.setVy(0);
-            }
-            // Landing on top of a block (normal points up).
-            if (hit.normalY < 0) {
-                player.setOnGround(true);
-            }
-        }
-
-        // One-way platforms: a descending player that was above the line last
-        // substep lands on top; a rising player passes straight up through it.
-        for (Platform pf : platforms) {
-            if (player.vy() >= 0
-                    && player.right() > pf.left() && player.left() < pf.right()
-                    && prevBottom <= pf.top() + PLATFORM_LANDING_TOLERANCE
-                    && player.bottom() >= pf.top()) {
-                player.setY(pf.top() - player.radius());
-                player.setVy(0);
-                player.setOnGround(true);
-                onPlatform = true;
-            }
-        }
-    }
-
-    /** Everything solid right now: the blocks and the shut gates. */
-    private List<Rect> solids() {
-        if (gates.isEmpty()) return Collections.unmodifiableList(blocks);
-        List<Rect> all = new ArrayList<>(blocks);
-        for (Gate g : gates) {
-            if (!g.open()) all.add(g);
-        }
-        return all;
-    }
-
     /** @return true if the player overlaps a liquid their current form swims in. */
     private boolean overlapsOwnLiquid() {
         Water.Kind own = player.swimsIn();
@@ -1009,44 +889,6 @@ public final class World {
             }
         }
         return false;
-    }
-
-    /**
-     * Move {@code vx} toward {@code target} by at most rate*dt, where the rate
-     * depends on whether we're accelerating, turning around, or coasting.
-     */
-    private double steerHorizontal(double vx, double target, double dt) {
-        double accel, turn, friction;
-        if (player.inWater()) {
-            accel = WATER_ACCEL; turn = WATER_TURN; friction = WATER_FRICTION;
-        } else if (player.onGround()) {
-            accel = LAND_ACCEL; turn = LAND_TURN; friction = LAND_FRICTION;
-        } else {
-            accel = AIR_ACCEL; turn = AIR_TURN; friction = AIR_FRICTION;
-        }
-
-        double rate;
-        if (target == 0 || Math.abs(vx) > Math.abs(target) && Math.signum(vx) == Math.signum(target)) {
-            rate = friction;                 // coasting, or above this medium's top speed
-        } else if (vx != 0 && Math.signum(vx) != Math.signum(target)) {
-            // Braking against current motion (turning around): scale with the
-            // reverse top speed so the maneuver takes ~TURN_TIME regardless of
-            // how fast we're going. The medium's turn rate acts as a floor.
-            rate = Math.max(turn, Math.abs(target) / TURN_TIME);
-        } else {
-            rate = accel;                    // speeding up in the held direction
-        }
-
-        return approach(vx, target, rate * dt);
-    }
-
-    /** Move {@code value} toward {@code target} by at most {@code maxDelta}. */
-    private static double approach(double value, double target, double maxDelta) {
-        double diff = target - value;
-        if (Math.abs(diff) <= maxDelta) {
-            return target;
-        }
-        return value + Math.signum(diff) * maxDelta;
     }
 
     /**

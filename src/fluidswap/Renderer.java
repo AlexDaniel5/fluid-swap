@@ -972,16 +972,28 @@ final class Renderer {
 
     // ------------------------------------------------- wisps, braziers, gates
 
-    /** The gem colour shared by a brazier and the gates it drives (one per id). */
-    static Color idColor(String id) {
-        Color[] gems = {
-            new Color(196, 70, 86),   // garnet
-            new Color(70, 150, 120),  // jade
-            new Color(110, 96, 200),  // amethyst
-            new Color(214, 150, 40),  // amber
-            new Color(60, 130, 200),  // sapphire
-        };
-        return gems[Math.floorMod(id.hashCode(), gems.length)];
+    /**
+     * A brazier's or gate's {@link Sigil}: its shape in its colour, with a dark
+     * outline so it reads on marble, its top-left at art pixel ({@code left}, {@code top}).
+     */
+    private void drawSigil(Graphics2D g, String id, int left, int top) {
+        int idx = Sigil.index(world, id);
+        g.setColor(OUTLINE);
+        for (int r = -1; r <= Sigil.SIZE; r++) {
+            for (int c = -1; c <= Sigil.SIZE; c++) {
+                if (Sigil.filled(idx, c, r)) continue;
+                if (Sigil.filled(idx, c - 1, r) || Sigil.filled(idx, c + 1, r)
+                        || Sigil.filled(idx, c, r - 1) || Sigil.filled(idx, c, r + 1)) {
+                    g.fillRect(left + c, top + r, 1, 1);
+                }
+            }
+        }
+        g.setColor(Sigil.color(idx));
+        for (int r = 0; r < Sigil.SIZE; r++) {
+            for (int c = 0; c < Sigil.SIZE; c++) {
+                if (Sigil.filled(idx, c, r)) g.fillRect(left + c, top + r, 1, 1);
+            }
+        }
     }
 
     /**
@@ -1044,8 +1056,8 @@ final class Renderer {
     }
 
     /**
-     * A brazier: a gilded marble bowl on a short stand with a gem in its
-     * id's colour. Lit, flames lick up from it; dark, a thread of smoke.
+     * A brazier: a gilded marble bowl on a short stand with its id's
+     * {@link Sigil} on the front. Lit, flames lick up from it; dark, a thread of smoke.
      */
     private void drawBrazier(Graphics2D g, Brazier b) {
         int cx = gx(b.centerX()), base = gx(b.bottom());
@@ -1070,11 +1082,8 @@ final class Renderer {
         g.fillRect(cx - 4, bowlY, 10, 2);
         g.setColor(GOLD);
         g.fillRect(cx - 4, bowlY + 2, 10, 1);
-        // The gem that names its gates.
-        g.setColor(idColor(b.id));
-        g.fillRect(cx, bowlY, 2, 2);
-        g.setColor(Color.WHITE);
-        g.fillRect(cx, bowlY, 1, 1);
+        // The sigil that names its gates.
+        drawSigil(g, b.id, cx - 2, bowlY);
         if (b.lit()) {
             // Three flame tongues, flickering at different rates.
             for (int i = 0; i < 3; i++) {
@@ -1100,9 +1109,10 @@ final class Renderer {
     }
 
     /**
-     * A gate: a gilded lintel with marble bars beneath it and a gem in its
-     * id's colour. Opening, the bars rise into the lintel; a gate that opens
-     * when its braziers go dark has its gem ringed in black.
+     * A gate: a gilded lintel with marble bars beneath it and its id's
+     * {@link Sigil} on a plaque. Opening, the bars rise into the lintel; a
+     * gate that opens when its braziers go dark has a black plaque instead
+     * of a marble one.
      */
     private void drawGate(Graphics2D g, Gate gt) {
         int x0 = gx(gt.left()), x1 = gx(gt.right()), y0 = gx(gt.top()), y1 = gx(gt.bottom());
@@ -1136,15 +1146,13 @@ final class Renderer {
         g.fillRect(x0, y0 + 1, w, 1);
         g.setColor(MARBLE_MID);
         g.fillRect(x0, y0 + 2, w, 1);
-        int gemX = x0 + w / 2 - 1;
-        g.setColor(gt.opensWhenLit ? OUTLINE : VOID);
-        g.fillRect(gemX - 1, y0, 4, 3);
-        g.setColor(idColor(gt.id));
-        g.fillRect(gemX, y0 + 1, 2, 1);
-        if (!gt.opensWhenLit) {
-            g.setColor(VOID);
-            g.fillRect(gemX, y0 + 1, 1, 1);
-        }
+        // The plaque: marble, or black on a gate that opens when its braziers go dark.
+        int px = x0 + w / 2 - 3;
+        g.setColor(OUTLINE);
+        g.fillRect(px - 1, y0, 9, 9);
+        g.setColor(gt.opensWhenLit ? MARBLE_HI : VOID);
+        g.fillRect(px, y0 + 1, 7, 7);
+        drawSigil(g, gt.id, px + 1, y0 + 2);
     }
 
     // ---------------------------------------------------------------- debug

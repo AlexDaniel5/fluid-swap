@@ -6,4 +6,9 @@ set -e
 cd "$(dirname "$0")"
 
 javac -d out src/fluidswap/*.java
-java -cp out fluidswap.Main --debug "$@"
+# See run.sh: lets Java 22+ read Windows gamepads without a warning.
+JAVA_FLAGS=()
+if [ "$(java -XshowSettings:properties -version 2>&1 | awk -F'= ' '/java.specification.version/ {print $2}')" -ge 22 ] 2>/dev/null; then
+  JAVA_FLAGS=(--enable-native-access=ALL-UNNAMED)
+fi
+java "${JAVA_FLAGS[@]}" -cp out fluidswap.Main --debug "$@"

@@ -7,7 +7,8 @@ import java.util.List;
 
 /**
  * Headless tests for the newer systems: checkpoints and the death count,
- * and their effect on the real levels. Run with:
+ * ghosts and medals, wisps, braziers and gates and their sigils, and the
+ * game loop's frame clock. (The level routes are in {@link RouteTest}.) Run with:
  *   java -cp out fluidswap.FeatureTest
  * Exits non-zero if any check fails.
  */
@@ -47,9 +48,9 @@ public final class FeatureTest {
         testInvertedGate();
         testBraziersResetOnRespawn();
         testShutGateIsNotSmashed();
+        testSigils();
+        testFrameClock();
         testNewKeywordsInFiles();
-        testLevel6();
-        testLevel7();
 
         System.out.println();
         System.out.println(passed + " passed, " + failed + " failed");
@@ -203,13 +204,13 @@ public final class FeatureTest {
     }
 
     private static void testRoutesLightCheckpoints() {
-        World l2 = CollisionTest.playLevel2(true, 60);
+        World l2 = RouteTest.playLevel2(true, 60);
         check("level 2's route lights its lantern", l2.isFinished() && l2.activeCheckpoint() != null);
-        World l3 = CollisionTest.playLevel3(true, true);
+        World l3 = RouteTest.playLevel3(true, true);
         check("level 3's route lights its lantern", l3.isFinished() && l3.activeCheckpoint() != null);
-        World l4 = CollisionTest.playLevel4(true);
+        World l4 = RouteTest.playLevel4(true);
         check("level 4's route lights its lantern", l4.isFinished() && l4.activeCheckpoint() != null);
-        World l5 = CollisionTest.playLevel5(3, true, false);
+        World l5 = RouteTest.playLevel5(3, true, false);
         check("level 5's route lights both lanterns",
                 l5.isFinished() && l5.activeCheckpoint() == l5.checkpoints().get(1)
                 && count(l5, WorldEvent.CheckpointReached.class) == 2);
@@ -356,15 +357,15 @@ public final class FeatureTest {
         World fresh = Level.build(1);
         long fp = Level.fingerprint(fresh);
         Ghost.Recorder[] rec = {null};
-        CollisionTest.afterRouteStep = w -> {
+        RouteTest.afterRouteStep = w -> {
             if (rec[0] == null) rec[0] = new Ghost.Recorder(fp, w.checkpoints().size());
             rec[0].sample(w);
         };
         World w;
         try {
-            w = CollisionTest.playLevel2(true, 60);
+            w = RouteTest.playLevel2(true, 60);
         } finally {
-            CollisionTest.afterRouteStep = x -> { };
+            RouteTest.afterRouteStep = x -> { };
         }
         Ghost g = rec[0].finish(w, w.levelTime());
         Ghost.Pose end = g.at(w.levelTime());
@@ -396,7 +397,7 @@ public final class FeatureTest {
             rejected = e.getMessage().contains("par must be");
         }
         check("a negative par is an error", rejected);
-        World routes = CollisionTest.playLevel1(false, false);
+        World routes = RouteTest.playLevel1(false, false);
         check("level 1's scripted route beats silver (" + routes.levelTime() + "s)",
                 Settings.medal(routes.levelTime(), routes.par()).compareTo(Settings.Medal.SILVER) >= 0);
     }
@@ -590,6 +591,137 @@ public final class FeatureTest {
                 count(w, WorldEvent.SlamBounced.class) == 1 && w.player.y() < 300 && !w.gates().get(0).open());
     }
 
+    /**
+     * Braziers and gates pair by a sigil, colour and shape: within each level
+     * no two ids share one, the shapes differ in outline, and the colours stay
+     * apart for normal vision and under simulated protanopia, deuteranopia and
+     * tritanopia (Machado et al. 2009, full severity, compared in CIELAB).
+     */
+    private static void testSigils() {
+        for (int n = 0; n < Level.COUNT; n++) {
+            World w = Level.build(n);
+            List<String> ids = Sigil.ids(w);
+            java.util.Set<Integer> marks = new java.util.HashSet<>();
+            for (String id : ids) marks.add(Sigil.index(w, id));
+            check("level " + (n + 1) + ": each brazier/gate id has its own sigil ("
+                    + ids.size() + " ids)", marks.size() == ids.size() && ids.size() <= Sigil.COUNT);
+        }
+        int fewest = Integer.MAX_VALUE;
+        for (int a = 0; a < Sigil.COUNT; a++) {
+            for (int b = a + 1; b < Sigil.COUNT; b++) {
+                int diff = 0;
+                for (int r = 0; r < Sigil.SIZE; r++) {
+                    for (int c = 0; c < Sigil.SIZE; c++) {
+                        if (Sigil.filled(a, c, r) != Sigil.filled(b, c, r)) diff++;
+                    }
+                }
+                fewest = Math.min(fewest, diff);
+            }
+        }
+        World many = gateWorld(true);
+        for (int i = 0; i < Sigil.COUNT; i++) {
+            many.addBrazier(new Brazier(100 + 60 * i, 500, "x" + i, false));
+            many.addGate(new Gate(1000 + 60 * i, 300, 40, 200, "x" + i, true));
+        }
+        check("the validator refuses more brazier/gate ids than there are sigils",
+                LevelValidator.validate(many).stream().anyMatch(p -> p.contains("sigils")));
+        check("every two sigil shapes differ in at least 4 pixels (fewest " + fewest + ")", fewest >= 4);
+
+        double[][][] sims = {
+            {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
+            {{0.152286, 1.052583, -0.204868}, {0.114503, 0.786281, 0.099216}, {-0.003882, -0.048116, 1.051998}},
+            {{0.367322, 0.860646, -0.227968}, {0.280085, 0.672501, 0.047413}, {-0.011820, 0.042940, 0.968881}},
+            {{1.255528, -0.076749, -0.178779}, {-0.078411, 0.930809, 0.147602}, {0.004733, 0.691367, 0.303900}},
+        };
+        String[] names = {"normal vision", "protanopia", "deuteranopia", "tritanopia"};
+        for (int s = 0; s < sims.length; s++) {
+            double closest = Double.MAX_VALUE;
+            for (int a = 0; a < Sigil.COUNT; a++) {
+                for (int b = a + 1; b < Sigil.COUNT; b++) {
+                    double[] la = lab(Sigil.color(a), sims[s]), lb = lab(Sigil.color(b), sims[s]);
+                    closest = Math.min(closest, Math.sqrt(sq(la[0] - lb[0]) + sq(la[1] - lb[1]) + sq(la[2] - lb[2])));
+                }
+            }
+            check(String.format("sigil colours stay apart under %s (closest pair dE %.1f >= 15)", names[s], closest),
+                    closest >= 15);
+        }
+    }
+
+    /**
+     * The game loop's pacing: one step per on-time wake, none early, a late
+     * wake catches up without shifting the schedule, a long stall runs at most
+     * the cap and drops the rest, and the real sleep lands near its deadline.
+     */
+    private static void testFrameClock() {
+        long ms = 1_000_000L;
+        FrameClock fc = new FrameClock(1 / 60.0, 5);
+        long t = 1_000 * ms;
+        check("the first wake only starts the schedule", fc.stepsDue(t) == 0);
+        long step = fc.nextDue() - t;
+        check("steps are 1/60 s apart (" + step + " ns)", Math.abs(step - 16_666_667) <= 1);
+        int total = 0, extra = 0;
+        java.util.Random rng = new java.util.Random(5);
+        for (int i = 1; i <= 600; i++) {
+            long wake = t + i * step + rng.nextInt(3 * (int) ms); // up to 3 ms late
+            int n = fc.stepsDue(wake);
+            total += n;
+            if (n != 1) extra++;
+        }
+        check("600 wakes, each up to 3 ms late, run one step each (" + total + " steps, " + extra + " not 1)",
+                total == 600 && extra == 0);
+        long due = fc.nextDue();
+        check("a wake before the next step is due runs none", fc.stepsDue(due - ms) == 0);
+        check("a wake 1.5 steps after a step fell due catches up 2 steps", fc.stepsDue(due + 3 * step / 2) == 2);
+        check("... and keeps to the schedule (the next is due 1/2 step later)",
+                Math.abs(fc.nextDue() - (due + 2 * step)) <= 1);
+        long stall = fc.nextDue() + 1_000 * ms;
+        check("a 1 s stall runs only the cap of 5 steps", fc.stepsDue(stall) == 5);
+        check("... and drops the rest: the next step is a full step away",
+                fc.nextDue() - stall == step && fc.stepsDue(stall + step) == 1);
+
+        FrameClock real = new FrameClock(1 / 60.0, 5);
+        long worst = 0, sum = 0;
+        int sleeps = 30;
+        try {
+            for (int i = 0; i < sleeps; i++) {
+                long deadline = System.nanoTime() + 10 * ms;
+                real.sleepUntil(deadline);
+                long late = System.nanoTime() - deadline;
+                worst = Math.max(worst, late);
+                sum += late;
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        check(String.format("sleeping to a deadline wakes close to it (mean %.2f ms late, worst %.2f ms)",
+                sum / (double) sleeps / ms, worst / (double) ms), sum / sleeps < 2 * ms);
+    }
+
+    private static double sq(double v) { return v * v; }
+
+    /** {@code c} as seen through the colour-vision matrix {@code m}, in CIELAB (D65). */
+    private static double[] lab(java.awt.Color c, double[][] m) {
+        double[] in = {c.getRed(), c.getGreen(), c.getBlue()};
+        double[] lin = new double[3];
+        for (int i = 0; i < 3; i++) {
+            double v = in[i] / 255;
+            lin[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+        }
+        double[] rgb = new double[3];
+        for (int i = 0; i < 3; i++) {
+            rgb[i] = Math.max(0, Math.min(1, m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2]));
+        }
+        double x = (0.4124 * rgb[0] + 0.3576 * rgb[1] + 0.1805 * rgb[2]) / 0.95047;
+        double y = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+        double z = (0.0193 * rgb[0] + 0.1192 * rgb[1] + 0.9505 * rgb[2]) / 1.08883;
+        double fx = labF(x), fy = labF(y), fz = labF(z);
+        return new double[] {116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)};
+    }
+
+    private static double labF(double t) {
+        return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16.0 / 116;
+    }
+
     private static void testNewKeywordsInFiles() {
         List<String> lines = List.of("name T", "size 1200 800", "spawn 100 480",
                 "block 0 500 1200 60 solid", "finish 1000 400 100 110",
@@ -624,330 +756,7 @@ public final class FeatureTest {
 
     // --- level 6 -----------------------------------------------------------
 
-    private static void testLevel6() {
-        World w = playLevel6(true, true, false);
-        check("scripted route completes level 6 in " + Math.round(w.levelTime() * 100) / 100.0 + "s (at "
-                + Math.round(w.player.x()) + "," + Math.round(w.player.y()) + ")", w.isFinished() && w.deaths() == 0);
-        check("it lights three braziers and douses one", count(w, WorldEvent.BrazierChanged.class) == 4);
-        check("it pops four wisps", count(w, WorldEvent.WispPopped.class) == 4);
-        check("it lights the three lanterns", count(w, WorldEvent.CheckpointReached.class) == 3);
-        check("the main route doesn't take the pearl", !w.carryingPearl());
-
-        World noForms = playLevel6(false, true, false);
-        check("without switching forms the first gate stays shut (stuck at x="
-                + Math.round(noForms.player.x()) + ")", !noForms.isFinished() && noForms.player.x() < 800);
-        World noSlam = playLevel6(true, false, false);
-        check("without slamming the wisps the first void can't be crossed",
-                noSlam.isDead() && noSlam.player.x() < 2400);
-        World pearl = playLevel6(true, true, true);
-        check("popping the patrolling wisp at the top of its path reaches the pearl",
-                pearl.isFinished() && pearl.carryingPearl());
-        double keep = pearlBeat;
-        pearlBeat = keep + 1.2; // half a period out: the wisp is at the bottom
-        World offBeat = playLevel6(true, true, true);
-        pearlBeat = keep;
-        check("popping it at the bottom of its path doesn't", !offBeat.carryingPearl());
-    }
-
-    /** Print the bot's progress (for tuning). */
-    static boolean trace = false;
-    /**
-     * For the pearl: jump off ledge C when the world clock is this many
-     * seconds past a multiple of the patrolling wisp's 2.4 s period, so the
-     * route meets it at the top of its path.
-     */
-    static double pearlBeat = 1.2;
-
-    /**
-     * Scripted route through level 6 (The Ember Gallery) at 60 Hz.
-     * {@code useForms}: switch forms at the braziers (without it the gates
-     * stay shut); {@code slam}: slam onto the wisps (without it the voids
-     * can't be crossed); {@code getPearl}: time the patrolling wisp's pop at
-     * the top of its path for the pearl above it.
-     */
-    static World playLevel6(boolean useForms, boolean slam, boolean getPearl) {
-        World w = Level.build(5);
-        Player p = w.player;
-        int phase = 0, timer = 0;
-        int lastPhase = -1;
-        for (int i = 0; i < 90 * 60 && !w.isFinished() && !w.isDead(); i++) {
-            World.Input in = w.input();
-            in.move(0);
-            in.holdUp(false);
-            in.holdDown(false);
-            double x = p.x(), y = p.y();
-            boolean fire = p.form() == Player.Form.FIRE;
-            switch (phase) {
-                case 0 -> { // A: become the fireball, light brazier a, through the gate, into the lava
-                    if (useForms && !fire) in.pressForm();
-                    in.move(1);
-                    if (p.inWater() && x > 1000) phase = 1;
-                }
-                case 1 -> { // swim the lava pit, burst out onto ledge B
-                    in.move(1);
-                    in.holdUp(true);
-                    if (p.onGround() && x > 1490) phase = 2;
-                }
-                case 2 -> { // B: water ball, douse brazier b, through the gate
-                    if (useForms && fire && p.onGround()) in.pressForm();
-                    in.move(1);
-                    if (p.onGround() && x >= 1970) { in.pressJump(); phase = 3; timer = 0; }
-                }
-                case 3 -> { if (wispHop(w, in, 0, slam, 2400)) phase = 4; } // C: slam the wisp, bounce, dash
-                case 4 -> { // ledge C to the wide void's edge (for the pearl, wait for the wisp's beat)
-                    in.move(x < 2775 ? 1 : 0);
-                    boolean onBeat = !getPearl
-                            || Math.floorMod(Math.round((w.clock() - pearlBeat) * 60), 144) == 0;
-                    if (p.onGround() && x >= 2775 && onBeat) { in.pressJump(); phase = 5; }
-                }
-                case 5 -> { if (wispHop(w, in, 1, slam, 0)) phase = 6; }
-                case 6 -> { if (wispHop(w, in, 2, slam, 3440, getPearl)) phase = 9; }
-                case 9 -> { // ledge D: fireball, light the first 'e' brazier, jump at the wisp
-                    if (useForms && !fire && p.onGround()) in.pressForm();
-                    in.move(x < 3790 ? 1 : 0);
-                    if (p.onGround() && x >= 3790 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 10; timer = 0; }
-                }
-                case 10 -> { // slam onto the wisp, bounce up to the shelf
-                    timer++;
-                    in.move(x < 3878 ? 1 : x > 3884 ? -1 : 0);
-                    if (slam && timer > 10 && p.vy() > -200 && !p.slamming() && count(w, WorldEvent.WispPopped.class) < 4
-                            && y < 900) in.pressSlam();
-                    if (count(w, WorldEvent.WispPopped.class) >= (slam ? 4 : 99)) phase = 11;
-                    if (p.onGround() && timer > 30) phase = 9;
-                }
-                case 11 -> { // drift onto the shelf, light the second brazier
-                    in.move(1);
-                    if (p.onGround() && y < 800) phase = 12;
-                }
-                default -> in.move(1); // off the shelf, through the gate, to the flag
-            }
-            if (trace && phase != lastPhase) {
-                System.out.printf("  t=%.2f phase %d at (%.0f, %.0f)%n", w.levelTime(), phase, x, y);
-                lastPhase = phase;
-            }
-            step(w, DT);
-            CollisionTest.afterRouteStep.accept(w);
-        }
-        if (trace) System.out.printf("  end t=%.2f at (%.0f, %.0f) dead=%s finished=%s%n",
-                w.levelTime(), p.x(), p.y(), w.isDead(), w.isFinished());
-        return w;
-    }
-
-    /**
-     * One hop: steer to above wisp {@code index} and slam onto it; once it
-     * has popped, steer right and dash near the top of the bounce. True once
-     * this wisp has been popped and the player is past it (on the ground
-     * beyond {@code landX}, or with landX 0, once the bounce's dash is spent).
-     */
-    private static boolean wispHop(World w, World.Input in, int index, boolean slam, double landX) {
-        return wispHop(w, in, index, slam, landX, false);
-    }
-
-    /** As above; {@code straightUp}: rise straight off the bounce before steering on (the pearl). */
-    private static boolean wispHop(World w, World.Input in, int index, boolean slam, double landX,
-                                   boolean straightUp) {
-        Player p = w.player;
-        Wisp target = w.wisps().get(index);
-        if (count(w, WorldEvent.WispPopped.class) <= index) {
-            double dx = target.x() - p.x();
-            in.move(Math.abs(dx) < 6 ? 0 : dx > 0 ? 1 : -1);
-            if (slam && !p.slamming() && p.slamReady() && Math.abs(dx) < 34 && p.y() < target.y() - 40
-                    && p.vy() > -300) {
-                in.pressSlam();
-            }
-            return false;
-        }
-        if (straightUp && p.vy() < -40) return false; // hold still and rise
-        in.move(1);
-        if (p.vy() > -120 && p.dashReady() && !p.dashing()) in.pressDash();
-        if (landX == 0) return !p.dashReady() && !p.dashing(); // chained: on once the dash is spent
-        return p.onGround() && p.x() >= landX;
-    }
-
     // --- level 7 -----------------------------------------------------------
-
-    private static void testLevel7() {
-        World w = playLevel7(true, true, false);
-        check("scripted route completes level 7 in " + Math.round(w.levelTime() * 100) / 100.0 + "s (at "
-                + Math.round(w.player.x()) + "," + Math.round(w.player.y()) + ")", w.isFinished() && w.deaths() == 0);
-        check("it lights two braziers and douses one", count(w, WorldEvent.BrazierChanged.class) == 3);
-        check("it pops the river's two wisps", count(w, WorldEvent.WispPopped.class) == 2);
-        check("it lights the three lanterns", count(w, WorldEvent.CheckpointReached.class) == 3);
-        check("the main route doesn't take the pearl", !w.carryingPearl());
-        check("the route beats silver (par " + w.par() + "s)",
-                Settings.medal(w.levelTime(), w.par()).compareTo(Settings.Medal.SILVER) >= 0);
-
-        World noForms = playLevel7(false, true, false);
-        check("without switching forms the water ball boils in the basin",
-                noForms.isDead() && noForms.deathCause() == World.DeathCause.BOILED && noForms.player.x() < 900);
-        World noSlam = playLevel7(true, false, false);
-        check("without slamming the wisps the river can't be crossed",
-                !noSlam.isFinished() && noSlam.player.x() < 2540);
-        World pearl = playLevel7(true, true, true);
-        check("bouncing off the wisp over the vault's roof gets the pearl to the flag",
-                pearl.isFinished() && pearl.carryingPearl() && pearl.deaths() == 0);
-
-        // The pearl: a plain jump from the vault's roof peaks short of it.
-        World roof = Level.build(6);
-        roof.player.setX(3700);
-        roof.player.setY(860);
-        step(roof, DT);
-        double topY = roof.player.top();
-        roof.input().pressJump();
-        for (int i = 0; i < 90; i++) {
-            step(roof, DT);
-            topY = Math.min(topY, roof.player.top());
-        }
-        Pearl pl = roof.pearls().get(0);
-        check("a plain jump from the vault's roof peaks short of the pearl ("
-                + Math.round(topY) + " vs " + Math.round(pl.centerY() + Pearl.RADIUS) + ")",
-                topY > pl.centerY() + Pearl.RADIUS + 10);
-
-        // The geyser only reaches the shelf from its foot: dropped in from
-        // the top it gives a normal burst, short of the shelf.
-        World top = Level.build(6);
-        top.player.setForm(Player.Form.FIRE);
-        top.player.setX(980);
-        top.player.setY(960);
-        boolean shelf = false;
-        for (int i = 0; i < 240 && !top.isDead(); i++) {
-            top.input().holdUp(true);
-            top.input().move(top.player.y() < 780 ? 1 : 0);
-            step(top, DT);
-            if (top.player.onGround() && top.player.y() < 780) shelf = true;
-        }
-        check("dropped into the geyser from above, it falls short of the shelf", !shelf && !top.isDead());
-
-        // The ember river: a fireball that falls in is swept back to ledge A
-        // and can climb out there (staying under until it's past the first
-        // wisp), but can't climb out onto ledge B.
-        World back = Level.build(6);
-        back.player.setForm(Player.Form.FIRE);
-        back.player.setX(2400);
-        back.player.setY(1200);
-        for (int i = 0; i < 8 * 60 && !back.isDead(); i++) {
-            back.input().holdUp(back.player.x() < 1960);
-            back.input().move(-1);
-            step(back, DT);
-        }
-        check("a fireball in the river is swept back and climbs out onto ledge A (at "
-                + Math.round(back.player.x()) + "," + Math.round(back.player.y()) + ")",
-                !back.isDead() && back.player.onGround() && back.player.x() < 1900 && back.player.y() < 1000);
-        World far = Level.build(6);
-        far.player.setForm(Player.Form.FIRE);
-        far.player.setX(2500);
-        far.player.setY(1150);
-        boolean onB = false;
-        for (int i = 0; i < 8 * 60 && !far.isDead(); i++) {
-            far.input().holdUp(true);
-            far.input().move(1);
-            if (i % 30 == 0) far.input().pressDash();
-            step(far, DT);
-            if (far.player.onGround() && far.player.x() > 2540) onB = true;
-        }
-        check("bursting out of the river can't reach ledge B", !onB && !far.isDead());
-    }
-
-    /**
-     * Drive level 7 (The Eternal Hearth) at 60 Hz: ride the lava geyser to
-     * the shelf's brazier, hop the two wisps over the ember river, douse the
-     * dark gate's brazier, weave the vault's rapids into the water geyser,
-     * then relight the flag's brazier. {@code useForms}: switch forms (without
-     * it the geyser kills the water ball); {@code slam}: slam onto the river's
-     * wisps; {@code getPearl}: first detour over the vault's roof for the pearl.
-     */
-    static World playLevel7(boolean useForms, boolean slam, boolean getPearl) {
-        World w = Level.build(6);
-        Player p = w.player;
-        int phase = 0, timer = 0;
-        int lastPhase = -1;
-        for (int i = 0; i < 120 * 60 && !w.isFinished() && !w.isDead(); i++) {
-            World.Input in = w.input();
-            in.move(0);
-            in.holdUp(false);
-            in.holdDown(false);
-            double x = p.x(), y = p.y();
-            boolean fire = p.form() == Player.Form.FIRE;
-            switch (phase) {
-                case 0 -> { // A: fireball, into the lava basin
-                    if (useForms && !fire) in.pressForm();
-                    in.move(1);
-                    if (p.inWater()) phase = 1;
-                }
-                case 1 -> { // dive, and swim under the pillar into the geyser's foot
-                    in.holdDown(x < 880);
-                    in.move(y > 1320 ? 1 : 0);
-                    if (x > 925) phase = 2;
-                }
-                case 2 -> { // ride it up, drift onto the shelf
-                    in.holdUp(true);
-                    in.move(y < 750 ? 1 : 0);
-                    if (p.onGround() && y < 780) phase = 3;
-                }
-                case 3 -> { // light brazier a, drop to ledge A, through the gate to the river
-                    in.move(x < 1878 ? 1 : 0);
-                    if (p.onGround() && x >= 1878 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 4; }
-                }
-                case 4 -> { if (wispHop(w, in, 0, slam, 0)) phase = 9; }
-                case 9 -> { if (wispHop(w, in, 1, slam, 2540)) phase = getPearl ? 20 : 5; }
-                case 5 -> { // B: water ball, douse brazier c, through the gate, into the vault
-                    if (useForms && fire && p.onGround()) in.pressForm();
-                    in.move(1);
-                    if (p.inWater()) phase = 6;
-                }
-                case 6 -> { // C: under the first wisp, over the second, into the geyser
-                    double want = x < 3840 ? 1110 : x < 4180 ? 965 : 1020;
-                    boolean there = Math.abs(y - want) < 25;
-                    in.holdUp(y > want + 5);
-                    in.holdDown(y < want - 5);
-                    in.move(there || x > 4180 ? 1 : 0);
-                    if (x > 4515) phase = 7;
-                }
-                case 7 -> { // up the geyser onto ledge D
-                    in.holdUp(true);
-                    in.move(y < 510 ? 1 : 0);
-                    if (p.onGround() && y < 540) phase = 8;
-                }
-                case 8 -> { // D: fireball, light brazier f, to the flag
-                    if (useForms && !fire) in.pressForm();
-                    in.move(1);
-                }
-                case 20 -> { // pearl: douse brazier c, to the vault's mouth, jump onto its roof
-                    if (useForms && fire && p.onGround()) in.pressForm();
-                    in.move(x < 3275 ? 1 : 0);
-                    if (p.onGround() && x >= 3275 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 21; timer = 0; }
-                }
-                case 21 -> { // along the roof to just short of the wisp, then jump at it
-                    in.move(x < 3790 ? 1 : 0);
-                    if (p.onGround() && x >= 3790 && Math.abs(p.vx()) < 30) { in.pressJump(); phase = 22; }
-                }
-                case 22 -> { // slam onto it from above, rise straight up through the pearl
-                    Wisp target = w.wisps().get(4);
-                    if (!target.popped()) {
-                        double dx = target.x() - x;
-                        in.move(Math.abs(dx) < 6 ? 0 : dx > 0 ? 1 : -1);
-                        if (!p.slamming() && Math.abs(dx) < 30 && p.vy() > -150) in.pressSlam();
-                    } else if (w.carryingPearl() && p.onGround()) {
-                        phase = 23;
-                    }
-                }
-                case 23 -> { // back along the roof and down into the vault's mouth
-                    in.move(-1);
-                    if (x < 3380) phase = 5;
-                }
-                default -> { }
-            }
-            if (trace && phase != lastPhase) {
-                System.out.printf("  t=%.2f phase %d at (%.0f, %.0f)%n", w.levelTime(), phase, x, y);
-                lastPhase = phase;
-            }
-            step(w, DT);
-            CollisionTest.afterRouteStep.accept(w);
-        }
-        if (trace) System.out.printf("  end t=%.2f at (%.0f, %.0f) dead=%s finished=%s cause=%s%n",
-                w.levelTime(), p.x(), p.y(), w.isDead(), w.isFinished(), w.deathCause());
-        return w;
-    }
 
     // --- helpers -------------------------------------------------------------
 

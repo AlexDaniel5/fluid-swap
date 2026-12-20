@@ -23,7 +23,7 @@ import java.awt.event.KeyEvent;
 
 /**
  * The two menus: the level select (one numbered button per level, chosen
- * with its number key or a click, with best times and found pearls) and the
+ * with its number key, ←/→ and Enter, or a click, with best times and found pearls) and the
  * pause menu (Resume / Restart level / Controls / Level select, chosen with a
  * click or ↑/↓ and Enter). Both carry the {@link AudioControls} row, and both
  * lead to the {@link ControlsScreen}.
@@ -82,6 +82,36 @@ final class Menu {
         if (code >= KeyEvent.VK_1 && code <= KeyEvent.VK_9) return code - KeyEvent.VK_1;
         if (code >= KeyEvent.VK_NUMPAD1 && code <= KeyEvent.VK_NUMPAD9) return code - KeyEvent.VK_NUMPAD1;
         return -1;
+    }
+
+    /**
+     * A key on the level select: ←/→ move the highlight (from the first
+     * level, if none is lit yet), Enter/Space choose it. Returns the level
+     * chosen (0-based), or -1.
+     */
+    int levelSelectKey(int c) {
+        int n = Level.COUNT;
+        if (n == 0) return -1;
+        switch (c) {
+            case KeyEvent.VK_LEFT -> {
+                levelHover = levelHover < 0 ? 0 : (levelHover + n - 1) % n;
+                audio.play(Sfx.UI_HOVER);
+            }
+            case KeyEvent.VK_RIGHT -> {
+                levelHover = levelHover < 0 ? 0 : (levelHover + 1) % n;
+                audio.play(Sfx.UI_HOVER);
+            }
+            case KeyEvent.VK_ENTER, KeyEvent.VK_SPACE -> {
+                return levelHover;
+            }
+            default -> { }
+        }
+        return -1;
+    }
+
+    /** The highlighted level (by pointer or arrow keys), or -1. */
+    int levelHighlighted() {
+        return levelHover;
     }
 
     /** The pointer moved over the level select. True when it is over something clickable. */
@@ -145,7 +175,7 @@ final class Menu {
         for (int i = 0; i < Level.COUNT; i++) {
             if (Settings.medal(settings.bestTime(i), Level.par(i)) == Settings.Medal.GOLD) golds++;
         }
-        pixelText(g2, "Press 1-" + Level.COUNT + " or click a level      PEARLS " + found + "/" + Level.COUNT
+        pixelText(g2, "Press 1-" + Level.COUNT + ", ←/→ + Enter or click a level      PEARLS " + found + "/" + Level.COUNT
                         + "      GOLD " + golds + "/" + Level.COUNT,
                 viewW / 2, y + bh + 60, 8, 2, HUD_INK, null, true);
         audioRow.paint(g2, viewW, y + bh + 84, HUD_INK);

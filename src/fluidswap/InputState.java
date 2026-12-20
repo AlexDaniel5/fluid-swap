@@ -14,7 +14,7 @@ import java.util.Set;
  * repeat, and a press is passed on the moment it happens, so a tap that
  * starts and ends between two steps still counts. Held controls (move, up,
  * down) are applied to the world before every step by {@link #applyTo}.
- * An action stays held while any of its keys is down.
+ * An action stays held while any of its keys (or gamepad buttons) is down.
  */
 final class InputState {
 
@@ -34,6 +34,18 @@ final class InputState {
     void key(int code, boolean pressed, World.Input in) {
         Action a = keymap.actionFor(code);
         if (a == null) return;
+        press(a, code, pressed, in);
+    }
+
+    /**
+     * A gamepad button went down or up ({@link PadControls} decides the
+     * action). It is held alongside any keys for the same action.
+     */
+    void pad(Action a, int button, boolean pressed, World.Input in) {
+        press(a, -button, pressed, in); // negative: never a key code
+    }
+
+    private void press(Action a, int code, boolean pressed, World.Input in) {
         Set<Integer> keys = held.get(a);
         if (!pressed) {
             keys.remove(code);

@@ -117,8 +117,8 @@ void wisps (see *Braziers & gates* and *Void wisps* below), one idea at a time:
    front of it: press **E** for the fireball and touch the brazier to light
    it. The gate lifts.
 2. **Lava, then a dark gate.** Swim a lava pit as the fireball. On the ledge
-   beyond, a lit brazier keeps a gate shut (its gem is ringed in black: it
-   opens when its brazier is *dark*). Press **E** for the water ball and
+   beyond, a lit brazier keeps a gate shut (its sigil sits on a black plaque:
+   it opens when its brazier is *dark*). Press **E** for the water ball and
    douse it.
 3. **The first void** (400 px, wider than a jump and a dash). A wisp hovers
    low in it. Jump, **slam** onto it, and dash off the bounce to the far ledge.
@@ -157,7 +157,7 @@ mixes two earlier ideas:
 There are lanterns after the shelf's gate, on the far bank and at the top of
 the last geyser.
 
-`CollisionTest` plays levels 2, 3, 4 and 5 with scripted routes. For level 2 it
+`RouteTest` plays every level with a scripted route. For level 2 it
 also checks that the backflow can't be passed without dashing. For level 3, a layout change that
 breaks it fails the tests, and withholding either dash drops you into the pit.
 For level 4, a route that never presses **E** dies in the first lava pit.
@@ -195,7 +195,7 @@ dashing it never gets up the backflow.
 ./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, ... likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
-./run.sh test         # build + run the headless collision, audio, controls and feature tests
+./run.sh test         # build + run the headless collision, audio, controls, route and feature tests
 ./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
 ./run.sh jar          # build dist/FluidSwap.jar, a single file to share and play
 ```
@@ -220,7 +220,7 @@ as usual. If the game can't start (no level files), it says so in a dialog,
 since a double-clicked JAR has no terminal.
 
 The **level-select menu** shows one numbered button per level. Press its number
-key (1–9, or the keypad) or click it. Levels are numbered 1–7 in the order
+key (1–9, or the keypad), pick it with **←/→** and **Enter**, or click it. Levels are numbered 1–7 in the order
 of the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
@@ -235,9 +235,13 @@ java -cp out fluidswap.Main                # menu (add lvl1..lvl7 and/or --debug
 java -cp out fluidswap.Main lvl1 --debug
 java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
-java -cp out fluidswap.ControlsTest        # key rebinding tests
+java -cp out fluidswap.ControlsTest        # key rebinding and gamepad tests
+java -cp out fluidswap.RouteTest           # a scripted route through every level, and what each one needs
 java -cp out fluidswap.FeatureTest         # checkpoints, ghosts, enemies and the other newer systems
 ```
+
+**Tests on GitHub.** `.github/workflows/test.yml` runs `./run.sh test` and
+builds the JAR on every push and pull request, on Java 17, 21 and 25.
 
 Controls: **A/D** or **←/→** to move, **Space / W / ↑** to jump / swim up /
 climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
@@ -263,8 +267,36 @@ audio keys M, - / + and [ / ]. Changes are saved straight away with the other
 settings, and **Reset to defaults** brings back the keys above. The HUD's
 control line always shows your current keys. (`Keymap` holds the bindings,
 `InputState` turns key events into `World.Input` calls through it, and
-`ControlsScreen` is the screen.) Gamepads aren't supported: Java has no
-built-in gamepad API, so they would need a library.
+`ControlsScreen` is the screen.)
+
+**Gamepad.** Plug one in at any time (a toast confirms it); a keyboard
+still works alongside it.
+
+| In a level | |
+|---|---|
+| D-pad or left stick | move (down climbs down a waterfall) |
+| **A** (cross) or D-pad up | jump / swim up / climb up |
+| **X** (square) or **RB** | dash |
+| **B** (circle) | ground slam |
+| **Y** (triangle) or **LB** | switch form |
+| **Start** | pause |
+| **A** on the end screens | next level / carry on |
+
+In the menus the D-pad or stick moves the highlight, **A** chooses, and
+**B**, **Start** or **Back** goes back (or resumes). Pulling the pad out
+mid-level pauses the game. The pad buttons can't be rebound.
+
+Java has no gamepad API, and the game uses no libraries, so it reads pads
+itself (`Gamepad`, `PadControls`):
+
+- **Linux:** the kernel's joystick device (`/dev/input/js0`–`js3`), which
+  your user can normally read. Xbox-style pads and PlayStation pads are told
+  apart by name, so A/cross jumps on both.
+- **Windows:** XInput, which covers Xbox pads and most others. The game calls
+  it through Java's foreign function API, so this needs **Java 22 or newer**.
+  (On Java 17–21 the game runs without the pad, and says why in the terminal.)
+  `run.sh` and the JAR enable native access, so Java doesn't warn about it.
+- **macOS:** not supported.
 
 **Pause menu.** Esc opens it mid-level, and so does clicking away from the
 window. The world freezes, and the menu offers **Resume**, **Restart level**,
@@ -273,9 +305,14 @@ button, or use ↑/↓ and Enter. Esc resumes and R restarts.
 
 **Game loop.** `GamePanel` advances the world in fixed 1/60 s steps (the same
 step the tests use), running as many as real time calls for. The game runs at
-the same speed on every machine, even when the Swing timer fires late. After a
-long stall, such as dragging the window, it skips the lost time instead of
-running it all at once.
+the same speed on every machine, even when a wake comes late. After a long
+stall, such as dragging the window, it skips the lost time instead of
+running it all at once. A loop thread sleeps until each step is due
+(`FrameClock`) and then has Swing run it and draw, so the game wakes 60
+times a second and no more. Drawing is most of the CPU it uses, so while the
+window is in the background it draws at a quarter of the rate, and while
+it's minimised it doesn't draw at all. A background window uses about half
+the CPU it did.
 
 ## Sound
 
@@ -393,10 +430,17 @@ its id: marble portcullises that are solid while shut and lift into their
 lintel when open.
 
 - A gate opens while **every** brazier with its id is lit. A gate marked
-  `unlit` is the reverse: it opens while **none** is lit. Its gem is ringed
-  in black so you can tell at a glance.
-- Braziers and their gates share a **gem colour** (one per id), so in a room
-  with several sets you can see which bowl drives which gate.
+  `unlit` is the reverse: it opens while **none** is lit. Its sigil sits on a
+  black plaque instead of a marble one, so you can tell at a glance.
+- Braziers and their gates share a **sigil**: a shape in a colour (circle,
+  triangle, square, diamond, plus, hourglass), on the bowl's front and on the
+  gate's lintel. So in a room with several sets you can see which bowl drives
+  which gate, and the pairing never rests on colour alone. The ids in a level
+  get the sigils in the order they first appear, so no two sets in a level
+  share one. The colours are the Okabe-Ito set, picked to stay apart with
+  colour blindness. `FeatureTest` checks this: it simulates protanopia,
+  deuteranopia and tritanopia and requires every pair of colours to stay
+  clearly apart (the old gem colours failed it).
 - A gate **never shuts on the player**. If its braziers change while you
   stand in the gateway, it waits until you're clear.
 - Every respawn puts the braziers back as the level file set them, and the
@@ -405,8 +449,9 @@ lintel when open.
   than breaking it.
 
 The validator checks that every brazier drives a gate, every gate has a
-brazier, braziers stand on a block top, and gates don't overlap blocks or
-sit on the spawn or a checkpoint.
+brazier, braziers stand on a block top, gates don't overlap blocks or sit on
+the spawn or a checkpoint, and a level has no more ids than there are
+sigils (six).
 
 ## Void wisps
 
@@ -443,7 +488,7 @@ Restarting also drops it.
 | 5 | A water pocket under a `CRACKED` tile in the last lava pool's floor | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
 | 7 | Over the vault's roof, above a wisp that hovers there | Jump the vault's mouth onto its roof. Jump at the wisp from about 100 px away so you're above it at the peak, **slam** onto it, and rise straight up off the bounce. A plain jump from the roof falls about 30 px short. Then walk back and drop into the mouth. |
 
-Each was placed with the physics in mind, and `CollisionTest` plays every
+Each was placed with the physics in mind, and `RouteTest` plays every
 pearl route from spawn to flag. It also checks that the key move is needed:
 - Level 1 without the dash misses the pearl.
 - Level 3 without the slam can't break the tile.
@@ -729,13 +774,20 @@ instead of reading counters.
 | `Gate.java` | a portcullis that is solid until its braziers open it |
 | `Checkpoint.java` | a lantern that, once touched, becomes the respawn point and banks a carried pearl |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
-| `World.java` | physics step, medium-based speed, collision pipeline, completion + death/respawn state (no rendering — testable) |
+| `World.java` | the level's contents and the physics step: dashes, slams, pickups, braziers and gates, wisps, checkpoints, completion + death/respawn state (no rendering — testable) |
+| `PlayerMotion.java` | how the player moves in each medium (land, air, water, waterfall): steering, jumps, swimming, climbing, and the substepped move that collides with terrain |
 | `WorldEvent.java` | what happened during a step (jumped, died, finished, ...), for the view and audio to react to |
 | `Level.java` | finds and loads the level files (`build(n)`, `COUNT`, `name(n)`), validating each |
 | `LevelFile.java` | the level file format: parser (errors as `file:line`) and writer |
 | `levels/levelN.txt` | the level layouts, one plain-text file per level |
 | `Main.java` | starts the game window (command-line options) |
-| `GamePanel.java` | the Swing panel: fixed-step game loop, which screen is up, routes keys and the mouse, loads levels, turns world events into hit-stop, shake and effects |
+| `GamePanel.java` | the Swing panel: fixed-step game loop, which screen is up, routes keys, the mouse and the gamepad, loads levels, turns world events into hit-stop, shake and effects |
+| `FrameClock.java` | the game loop's pacing: when each step is due, and a sleep that lands close to it |
+| `Sigil.java` | the shape and colour a brazier shares with its gates |
+| `Gamepad.java` | reads the first gamepad: Linux joystick devices, or XInput on Windows |
+| `PadState.java` | a gamepad's buttons and stick at one moment |
+| `PadControls.java` | what the gamepad's buttons do in a level and in the menus |
+| `NativeCall.java` | calls a C function through `java.lang.foreign` (Java 22+), by reflection so the game still builds for Java 17 |
 | `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys, swaps, saving |
 | `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` through the `Keymap` |
 | `ControlsScreen.java` | the Controls screen for rebinding keys (from the level select or the pause menu) |
@@ -747,14 +799,15 @@ instead of reading counters.
 | `AudioControls.java` | the volume/mute row on both menus, and the audio hotkeys |
 | `PixelArt.java` | the palette, the art grid, pixel text and buttons: shared drawing helpers |
 | `Settings.java` | saves and restores the audio settings, key bindings, best times and found pearls between runs |
-| `CollisionTest.java` | headless assertions that the circle collides with terrain |
+| `CollisionTest.java` | headless assertions that the circle collides with terrain, and the rest of the physics |
+| `RouteTest.java` | a scripted route through every level (and every pearl), and checks that each level needs its mechanics |
 | `Sfx.java` | the list of sound effects and their mix settings |
 | `AudioManager.java` | loads and mixes sounds and the music, volume/mute, graceful failure |
 | `Music.java` | the generated background music: three themes, crossfades |
 | `GameAudio.java` | turns world events into sounds, once per event |
 | `AudioTest.java` | headless audio tests: assets, mixer, every trigger over real level routes |
-| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys, the Controls screen |
-| `FeatureTest.java` | headless tests for the newer systems (checkpoints, deaths, ...), including over the real level routes |
+| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys, the Controls screen; and the gamepad |
+| `FeatureTest.java` | headless tests for the newer systems (checkpoints, ghosts, wisps, braziers and sigils, the frame clock), including over the real level routes |
 | `tools/SfxGen.java` | synthesizes the `assets/sfx/*.wav` files |
 
 ## Finish stage

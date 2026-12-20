@@ -1,0 +1,30 @@
+# Runs the headless test suites on every push and pull request, on the
+# oldest Java the game supports (17) and the newer LTS releases, and checks
+# that the runnable JAR still builds.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['17', '21', '25']
+    name: Java ${{ matrix.java }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - name: Collision, audio, controls and feature tests
+        run: ./run.sh test
+      - name: Build the JAR
+        run: |
+          ./run.sh jar
+          jar --list --file dist/FluidSwap.jar | grep -q '^levels/level1.txt$'
+          jar --list --file dist/FluidSwap.jar | grep -q '^fluidswap/Main.class$'

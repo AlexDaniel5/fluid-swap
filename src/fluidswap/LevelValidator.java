@@ -80,6 +80,10 @@ public final class LevelValidator {
         java.util.Set<String> brazierIds = new java.util.HashSet<>(), gateIds = new java.util.HashSet<>();
         for (Brazier b : w.braziers()) brazierIds.add(b.id);
         for (Gate g : w.gates()) gateIds.add(g.id);
+        int ids = Sigil.ids(w).size();
+        if (ids > Sigil.COUNT) {
+            problems.add(ids + " brazier/gate ids, but only " + Sigil.COUNT + " sigils, so two sets would look alike");
+        }
         for (Brazier b : w.braziers()) {
             if (!gateIds.contains(b.id)) problems.add("brazier at " + where.apply(b) + " drives no gate (no gate has id '" + b.id + "')");
             boolean standing = false;

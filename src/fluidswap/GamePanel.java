@@ -11,9 +11,10 @@ import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.lang.reflect.InvocationTargetException;
 import java.util.Random;
 import javax.swing.JPanel;
-import javax.swing.Timer;
+import javax.swing.SwingUtilities;
 
 /**
  * The game window's panel: runs the fixed-step loop, routes keys and the
@@ -34,12 +35,11 @@ public final class GamePanel extends JPanel {
 
     // Fixed-timestep loop: the simulation always advances in STEP-sized ticks
     // (the same 1/60 s the tests use), as many as real time calls for, so the
-    // game runs at the same speed whatever the timer's accuracy. A long stall
+    // game runs at the same speed however late a wake is. A long stall
     // (window drag, GC) is dropped rather than replayed all at once.
     private static final double STEP = 1 / 60.0;
     private static final int MAX_STEPS_PER_FRAME = 5;
-    private long lastNanos = -1;
-    private double accumulator;
+    private final FrameClock clock = new FrameClock(STEP, MAX_STEPS_PER_FRAME);
 
     private World world;
     private int levelIndex;       // 0-based, see Level.build(int)
@@ -63,6 +63,9 @@ public final class GamePanel extends JPanel {
     private final Particles particles = new Particles(fx);
     private final Renderer renderer = new Renderer();
     private final Hud hud = new Hud(keymap);
+    // The first gamepad plugged in (if this system can read one), and what its buttons do.
+    private final Gamepad gamepad = Gamepad.open();
+    private final PadControls padControls = new PadControls();
 
     // Sound: the manager plays everything; GameAudio turns world events into sounds.
     private final AudioManager audio;
@@ -177,35 +180,54 @@ public final class GamePanel extends JPanel {
             }
         });
 
-        // The timer only wakes the loop; frame() works out how many fixed
-        // steps real time calls for. Waking often keeps frames evenly spaced.
-        Timer timer = new Timer(2, e -> frame());
-        timer.setCoalesce(true);
-        timer.start();
+        startLoop();
     }
 
-    /** One wake of the loop: run the fixed steps real time calls for, then draw once. */
-    private void frame() {
-        long now = System.nanoTime();
-        if (lastNanos < 0) {
-            lastNanos = now;
-            return;
-        }
-        accumulator += (now - lastNanos) / 1e9;
-        lastNanos = now;
-        int steps = 0;
-        while (accumulator >= STEP && steps < MAX_STEPS_PER_FRAME) {
-            tick(STEP);
-            accumulator -= STEP;
-            steps++;
-        }
-        if (steps == MAX_STEPS_PER_FRAME) {
-            accumulator = Math.min(accumulator, STEP); // drop the rest of a long stall
-        }
-        if (steps > 0) {
-            repaint();
-        }
+    /**
+     * The loop thread: it sleeps until the next step is due, then has the
+     * Swing thread run it and draw. It wakes 60 times a second and no more,
+     * so an idle game costs little CPU (a laptop's battery notices).
+     */
+    private void startLoop() {
+        Thread loop = new Thread(() -> {
+            try {
+                while (true) {
+                    int steps = clock.stepsDue(System.nanoTime());
+                    if (steps > 0) {
+                        try {
+                            SwingUtilities.invokeAndWait(() -> frame(steps));
+                        } catch (InvocationTargetException e) {
+                            e.getCause().printStackTrace(); // report a bug in a step, but keep the game running
+                        }
+                    }
+                    clock.sleepUntilDue();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "fluidswap-loop");
+        loop.setDaemon(true);
+        loop.start();
     }
+
+    /**
+     * One wake of the loop (on the Swing thread): run the steps that are due,
+     * then draw once. Drawing is most of the game's CPU use, so a window in
+     * the background is drawn at a quarter rate, and a minimised one not at all.
+     */
+    private void frame(int steps) {
+        for (int i = 0; i < steps; i++) {
+            tick(STEP);
+        }
+        java.awt.Window win = SwingUtilities.getWindowAncestor(this);
+        boolean minimised = win instanceof java.awt.Frame f && (f.getExtendedState() & java.awt.Frame.ICONIFIED) != 0;
+        boolean background = win != null && !win.isFocused();
+        if (minimised) return;
+        if (background && backgroundFrames++ % 4 != 0) return;
+        repaint();
+    }
+
+    private long backgroundFrames;
 
     // ------------------------------------------------------------------ input
 
@@ -228,6 +250,12 @@ public final class GamePanel extends JPanel {
             if (c == KeyEvent.VK_C) {
                 audio.play(Sfx.UI_SELECT);
                 openControls();
+                return;
+            }
+            int chosen = menu.levelSelectKey(c);
+            if (chosen >= 0) {
+                audio.play(Sfx.UI_SELECT);
+                loadLevel(chosen);
                 return;
             }
             int n = Menu.levelKey(c);
@@ -481,7 +509,30 @@ public final class GamePanel extends JPanel {
 
     // ------------------------------------------------------------------ tick
 
+    /**
+     * Read the gamepad: in a level its buttons join the keys in
+     * {@link InputState}; in the menus it presses the arrow keys, Enter and Esc.
+     * A pad pulled out mid-level pauses the game.
+     */
+    private void pollGamepad() {
+        PadState s = gamepad.poll();
+        if (gamepad.takeChange()) {
+            boolean on = gamepad.connected();
+            System.out.println(on ? "Gamepad connected: " + gamepad.name() : "Gamepad disconnected");
+            showToast(on ? "GAMEPAD CONNECTED" : "GAMEPAD DISCONNECTED");
+            if (!on && !inMenu && !world.isFinished()) setPaused(true);
+        }
+        PadControls.Mode mode = inMenu || paused || controlsOpen ? PadControls.Mode.MENU
+                : Hud.buttonReady(world) ? PadControls.Mode.END_SCREEN : PadControls.Mode.PLAY;
+        padControls.update(s, mode, input, world.input(), c -> {
+            // While a new key is being bound, the pad can only cancel.
+            if (controlsOpen && controls.capturing() && c != KeyEvent.VK_ESCAPE) return;
+            onKey(c);
+        });
+    }
+
     private void tick(double dt) {
+        pollGamepad();
         hud.tickToast(dt);
         if (inMenu) {
             frame++; // the menu backdrop keeps drifting
