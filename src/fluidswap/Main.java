@@ -14,6 +14,8 @@ import javax.swing.SwingUtilities;
  *       (e.g. {@code ./run.sh lvl1}).</li>
  *   <li>{@code --debug} (see {@code debug.sh}): draws every collision hitbox and
  *       trigger region over the scene. F5 reloads the current level's file.</li>
+ *   <li>{@code --padcheck}: no window; prints what the gamepad reads, to
+ *       check a real pad (see {@link PadCheck}).</li>
  * </ul>
  * The levels are read from {@code levels/levelN.txt} (see {@link Level}).
  * Run from the JAR ({@code ./run.sh jar} builds it), the same options follow
@@ -28,7 +30,10 @@ public final class Main {
         boolean debug = false;
         int levelIndex = -1; // negative: show the level-select menu
         for (String arg : args) {
-            if (arg.equals("--debug")) {
+            if (arg.equals("--padcheck")) {
+                PadCheck.run(System.out);
+                return;
+            } else if (arg.equals("--debug")) {
                 debug = true;
             } else if (arg.matches("lvl[0-9]+")) {
                 int n = Integer.parseInt(arg.substring("lvl".length()));
@@ -57,8 +62,8 @@ public final class Main {
 
     private static void usage(String problem) {
         System.err.println("Error: " + problem);
-        System.err.println("Usage: ./run.sh [lvl1 .. lvl" + Level.COUNT + "] [--debug]"
-                + "   (or: java -jar FluidSwap.jar [lvlN] [--debug])");
+        System.err.println("Usage: ./run.sh [lvl1 .. lvl" + Level.COUNT + "] [--debug] | --padcheck"
+                + "   (or: java -jar FluidSwap.jar [lvlN] [--debug] | --padcheck)");
         System.exit(2);
     }
 

@@ -298,6 +298,21 @@ itself (`Gamepad`, `PadControls`):
   `run.sh` and the JAR enable native access, so Java doesn't warn about it.
 - **macOS:** not supported.
 
+**Checking a pad.** `./run.sh --padcheck` (or `java -jar FluidSwap.jar
+--padcheck`, adding `--enable-native-access=ALL-UNNAMED` before `-jar` on
+Windows) opens no window. It reads the pad the way the game does and prints
+a line each time the input changes: the buttons held (in Xbox names), the
+stick, and what they do in a level, e.g.
+
+```
+Connected: Microsoft X-Box 360 pad
+A RB                               stick +0.00 +0.00   -> JUMP, DASH
+```
+
+Press each button in turn. If a line names the wrong button, for example
+cross printing `B`, the pad's layout isn't being detected. Report the
+`Connected:` name.
+
 **Pause menu.** Esc opens it mid-level, and so does clicking away from the
 window. The world freezes, and the menu offers **Resume**, **Restart level**,
 **Controls** and **Level select**, plus the same audio row as the level-select menu. Click a
@@ -486,6 +501,7 @@ Restarting also drops it.
 | 3 | A sealed pocket under a `CRACKED` tile in the cistern floor, between the two urchins | Line up between the urchins, dive, and **slam** underwater to break the tile. Swim back up out of the pocket. |
 | 4 | A small lava basin hanging over ledge B | Its rim is just above a jump's reach. Dive in pit B, **burst** out as the water ball beside it, drift left over the rim, and **switch to the fireball in mid-air** before you drop into the lava. Burst out over its tall left wall back onto the ledge. |
 | 5 | A water pocket under a `CRACKED` tile in the last lava pool's floor | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
+| 6 | Above the patrolling wisp in the wide void | **Slam** onto the wisp at the very top of its path (a window of about a quarter-second), rise straight up off the bounce, then **dash** on to the far ledge. A pop lower down bounces you short. |
 | 7 | Over the vault's roof, above a wisp that hovers there | Jump the vault's mouth onto its roof. Jump at the wisp from about 100 px away so you're above it at the peak, **slam** onto it, and rise straight up off the bounce. A plain jump from the roof falls about 30 px short. Then walk back and drop into the mouth. |
 
 Each was placed with the physics in mind, and `RouteTest` plays every
@@ -496,6 +512,7 @@ pearl route from spawn to flag. It also checks that the key move is needed:
   from ledge B reaches it.
 - Level 5 without the first mid-air switch is doused in the pocket, and
   without the second it boils in the pool above.
+- Level 6 popping the wisp at the bottom of its path misses the pearl.
 - Level 7 without the wisp's bounce can't reach the pearl from the roof.
 - No level's main route picks the pearl up by accident.
 
@@ -505,7 +522,7 @@ The view and the saved data:
 - The HUD shows `PEARL: ?`, `PEARL: CARRYING` or `PEARL: FOUND`. The victory
   screen says **HIDDEN PEARL FOUND!** the first time.
 - Each level button on the menu shows a gold pearl once found (a dotted ring
-  before), next to a `PEARLS n/5` total.
+  before), next to a `PEARLS n/7` total.
 - A pearl already found shows as a faint ghost in later runs, and you can
   still carry it again.
 - Found pearls are saved in the same `Preferences` store as best times, by
@@ -563,7 +580,7 @@ you are. The victory screen adds `GHOST -0.53` for the whole run.
 **Medals.** Each level file can give a `par` time. A best time at or under
 par earns **gold**, within 1.5× par **silver**, and any finish **bronze**.
 Medals show on the level buttons (top-left, with the pearl top-right), the
-menu counts `GOLD n/5`, and the HUD shows `PAR` beside `BEST`. The clock
+menu counts `GOLD n/7`, and the HUD shows `PAR` beside `BEST`. The clock
 turns from ink to grey once a run goes past par. The victory screen names
 the medal, with a `!` when it's better than the level had.
 
@@ -574,6 +591,8 @@ the medal, with a `!` when it's better than the level had.
 | 3 | 0:18.00 |
 | 4 | 0:14.00 |
 | 5 | 0:17.00 |
+| 6 | 0:20.00 |
+| 7 | 0:25.00 |
 
 The pars sit just under what the scripted test routes take, which wait on
 conditions a skilled player doesn't.
@@ -787,6 +806,7 @@ instead of reading counters.
 | `Gamepad.java` | reads the first gamepad: Linux joystick devices, or XInput on Windows |
 | `PadState.java` | a gamepad's buttons and stick at one moment |
 | `PadControls.java` | what the gamepad's buttons do in a level and in the menus |
+| `PadCheck.java` | `--padcheck`: prints what a real gamepad reads, to check its buttons |
 | `NativeCall.java` | calls a C function through `java.lang.foreign` (Java 22+), by reflection so the game still builds for Java 17 |
 | `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys, swaps, saving |
 | `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` through the `Keymap` |

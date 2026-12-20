@@ -16,7 +16,7 @@
 name  The Ember Gallery
 size  4600 1600
 spawn 220 980
-par   20
+par   20                              # gold-medal time (s); silver within 1.5x
 
 block  -40 0 40 1600 solid
 block  4600 0 40 1600 solid

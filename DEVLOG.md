@@ -97,7 +97,17 @@ A running list of what has been done and what is still worth doing.
   `FeatureTest` into `RouteTest`. The suites' output is unchanged apart from
   the moved lines.
 
+### Cycle 8: upkeep
+- README: level 6 row in the pearl table and its key-move test, levels 6
+  and 7 in the par table, the menu's totals as `n/7` (they were `n/5`).
+- `level6.txt`: the `par` line has its comment like the others (comments
+  aren't in the ghost fingerprint, so saved ghosts still match).
+- `--padcheck`: no window, reads the pad as the game does and prints each
+  change (buttons in Xbox names, stick, the actions they drive), so a real
+  pad can be checked button by button. Tested in `ControlsTest`.
+
 ## Next up
 
 - Try the gamepad on real hardware (Xbox and PlayStation, Linux and Windows)
+  with `--padcheck`, then a level
 - macOS gamepads (would need IOKit through `java.lang.foreign`)

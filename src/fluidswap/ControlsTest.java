@@ -34,6 +34,7 @@ public final class ControlsTest {
         testPadInMenus();
         testPadStickHysteresis();
         testGamepadHotPlug();
+        testPadCheck();
         testNativeCall();
         testLevelSelectArrows();
 
@@ -420,6 +421,20 @@ public final class ControlsTest {
         plugged[0] = false;
         check("a pad pulled out reads as nothing held, and is reported", !quick.poll().connected()
                 && !quick.connected() && quick.takeChange());
+    }
+
+    private static void testPadCheck() {
+        String line = PadCheck.describe(new PadState(true, PadState.A | PadState.RB | PadState.START, -0.8, 0));
+        check("padcheck names the buttons, the stick and the actions (" + line + ")",
+                line.startsWith("A RB START ") && line.contains("stick -0.80 +0.00")
+                        && line.endsWith("-> JUMP, DASH, PAUSE, LEFT"));
+        check("padcheck with nothing held", PadCheck.describe(pad(0)).startsWith("(no buttons)")
+                && PadCheck.describe(pad(0)).endsWith("-> nothing"));
+        PadState still = new PadState(true, 0, 0.30, 0);
+        check("padcheck ignores a stick drift under 0.1 but prints a button or a bigger move",
+                !PadCheck.worthPrinting(still, new PadState(true, 0, 0.35, 0.05))
+                        && PadCheck.worthPrinting(still, new PadState(true, PadState.B, 0.30, 0))
+                        && PadCheck.worthPrinting(still, new PadState(true, 0, 0.45, 0)));
     }
 
     private static void testNativeCall() {
