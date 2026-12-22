@@ -4,7 +4,6 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
-import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
@@ -17,7 +16,7 @@ import java.util.Map;
  * <p>The world is drawn into a small canvas where one canvas pixel is one
  * art pixel ({@link #PX} screen pixels wide), with antialiasing off, then
  * blown up with nearest-neighbour scaling so every edge is a crisp, chunky
- * pixel. Screen-space UI (text, buttons) snaps to the same grid.
+ * pixel. The menus and HUD are built from these in {@link Ui}.
  */
 final class PixelArt {
 
@@ -120,6 +119,14 @@ final class PixelArt {
                 s -> MEASURE.getFontMetrics(new Font(Font.SANS_SERIF, Font.BOLD, s)));
     }
 
+    private static final Map<Integer, Integer> CAP_HEIGHTS = new HashMap<>();
+
+    /** How tall the pixel font's capitals are at {@code size} (before scaling), to centre text by eye. */
+    static synchronized int capHeight(int size) {
+        return CAP_HEIGHTS.computeIfAbsent(size, s -> metrics(s).getFont()
+                .createGlyphVector(MEASURE.getFontRenderContext(), "H").getPixelBounds(null, 0, 0).height);
+    }
+
     /**
      * Text rendered small without antialiasing, then scaled up by {@code scale}
      * so it reads as pixel lettering. (x, baseline) are screen coordinates; x is
@@ -150,20 +157,5 @@ final class PixelArt {
     /** Width in screen px of {@link #pixelText} output. */
     static int pixelTextWidth(String s, int size, int scale) {
         return (metrics(size).stringWidth(s) + 2) * scale;
-    }
-
-    /** A chamfered pixel button with centred pixel text; lit gold when hovered. */
-    static void pixelButton(Graphics2D g2, String label, Rectangle r, boolean hot, int size, int scale) {
-        int bx = r.x, y = r.y, bw = r.width, bh = r.height;
-        g2.setColor(OUTLINE);
-        g2.fillRect(bx + PX, y, bw - 2 * PX, bh);
-        g2.fillRect(bx, y + PX, bw, bh - 2 * PX);
-        g2.setColor(hot ? GOLD : MARBLE_HI);
-        g2.fillRect(bx + PX, y + PX, bw - 2 * PX, bh - 2 * PX);
-        g2.setColor(MARBLE_SHADE);
-        g2.fillRect(bx + PX, y + bh - 2 * PX, bw - 2 * PX, PX);
-
-        int ascent = metrics(size).getAscent();
-        pixelText(g2, label, bx + bw / 2, y + bh / 2 + ascent * scale / 2, size, scale, INK, null, true);
     }
 }

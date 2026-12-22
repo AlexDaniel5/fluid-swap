@@ -1,78 +1,86 @@
-# Level 5: the finale mixes everything the first four taught.
-#  1. Cracked lid over lava. A wall to the sky blocks the spawn ledge; the
-#     only way on is down through the CRACKED lid past its end, into lava.
-#     Switch to the fireball (E), jump and slam (T).
-#  2. Lava backflow. The lava runs back toward the lid faster than you can
-#     swim. Dash upstream, over the first baffle and under the second.
-#  3. Lava geyser. At the tunnel's end the lava wells upward: hold up and it
-#     flings you onto the ledge above.
-#  4. Waterfall curtain. A waterfall pours from a ceiling pool across the gap
-#     ahead, into a pool below. It douses the fireball, so switch to the
-#     water ball on the ledge, jump into the curtain and cross it.
-#  5. Last lava pool. Too wide to jump: switch back to the fireball, swim it
-#     and burst out onto the raised flag platform.
+# Level 5: everything so far, two ideas at a time.
+#
+# A. Two cracked lids over lava: become the fireball, jump, and slam through
+#    both.
+# B. The lava backflow. It runs back faster than you can swim: dash upstream,
+#    over the first baffle and under the second.
+# C. The geyser and the curtain. The lava geyser flings you up beside a
+#    waterfall. Switch to the water ball in the air, catch it, and climb.
+# D. The steam lock. A pool of water with a cracked floor, over lava: slam
+#    through the floor and switch to the fireball while you fall.
+# E. The burning river. Its current runs off a cliff: burst out at full speed,
+#    switch in the air, and fly through the waterfall onto the flag.
 
 name  The Crucible
-size  3600 1800
-spawn 280 980
-par   17                              # gold-medal time (s); silver within 1.5x
+size  4200 1800
+spawn 280 740
+par   16                              # gold-medal time (s); silver within 1.5x
 
-block  160 1000 440 48 grass         # spawn ledge x[160..600]
 block  -40 0 40 1800 solid
-block  3600 0 40 1800 solid
-hazard 0 1600 3600 200
-block  0 1400 3600 60 solid          # floor under everything
-block  0 1048 600 352 solid          # under the spawn ledge
+block  4200 0 40 1800 solid
+hazard 0 1600 4200 200
 
-# 1. The lid x[600..760], flush with the ledge, and the wall past it.
-block 600 1000 160 40 cracked
-block 760 0 80 1000 solid            # wall to the sky
-block 760 1000 1040 40 solid         # tunnel roof x[760..1800]
+# A. Spawn ledge x[160..600], the lids x[600..760] and the wall past them.
+block  160 760 440 48 grass
+block  0 808 600 592 solid
+block  600 760 160 40 cracked
+block  600 890 160 40 cracked
+block  760 0 80 1000 solid           # wall to the sky
+block  760 1000 1040 40 solid        # tunnel roof x[760..1800]
 
-# 2. Lava backflow x[600..1800] y[1040..1200], running left.
-lava  600 1040 1200 160  -520 0
-block 600 1200 1400 200 solid        # tunnel floor x[600..2000]
-block 1100 1110 60 90 solid          # baffle: rises, pass over
-block 1450 1040 60 90 solid          # baffle: hangs, pass under
+# B. The backflow x[600..1800] y[1040..1200], running left.
+lava   600 1040 1200 160  -520 0
+block  600 1200 1400 200 solid       # tunnel floor x[600..2000]
+block  1100 1110 60 90 solid         # baffle: rises, pass over
+block  1450 1040 60 90 solid         # baffle: hangs, pass under
 
-# 3. Lava geyser x[1800..1960] y[640..1200]. Ledge D sits 200 px above its
-# surface: only the geyser's launch reaches it.
-lava  1800 640 160 560  0 -600
-block 1760 0 40 1000 solid           # left wall, full height
-block 1960 480 40 720 solid          # right wall
-block 1960 440 400 40 grass          # ledge D x[1960..2360]
-checkpoint 2060 420               # lantern on ledge D, after the geyser
-block 2000 480 360 920 solid         # under ledge D
+# C. The geyser x[1800..1960] y[640..1200], and past its wall the curtain
+# x[2000..2160], falling from a ceiling pool into a pool below. The ledge
+# beyond is above the geyser's reach.
+lava   1800 640 160 560  0 -600
+block  1760 0 40 1000 solid          # left wall, to the sky
+block  1960 560 40 640 solid         # right wall
+water  2000 0 160 80
+block  2000 -40 160 40 solid         # the ceiling pool is shut in, so nobody
+block  1960 0 40 100 solid           # bursts out of it over the top
+block  2160 0 40 100 solid
+waterfall 2000 40 160 600
+water  2000 560 160 140
+block  2000 700 160 700 solid
+block  2160 260 200 40 grass         # ledge D x[2160..2360]
+block  2160 300 200 1100 solid
+checkpoint 2260 240
 
-# 4. The waterfall curtain x[2360..2520], from a pool in the ceiling down
-# into a pool below the ledges. Nothing gets over or under it.
-water     2360 0 160 240             # ceiling pool
-water     2360 560 160 240           # lower pool
-waterfall 2360 40 160 760
-block 2320 0 40 240 solid            # ceiling pool's walls
-block 2520 0 40 240 solid
-block 2360 800 160 600 solid         # under the lower pool
-block 2520 440 380 40 grass          # ledge E x[2520..2900]
-checkpoint 2600 420               # lantern on ledge E, past the curtain
-block 2520 480 380 920 solid         # under ledge E
+# D. The steam lock: water x[2360..2560] y[260..420] on a cracked floor, a
+# long drop, then lava.
+water  2360 260 200 160
+block  2360 420 200 40 cracked
+block  2560 0 40 820 solid           # wall to the sky
+block  2560 820 600 40 solid         # roof x[2560..3160]
 
-# 5. The last lava pool x[2900..3380] y[440..800], too wide to jump.
-lava  2900 440 480 360
-block 2900 800 140 40 solid          # pool floor x[2900..3040]
-block 3040 800 100 40 cracked        # pool floor x[3040..3140]
-block 3140 800 240 40 solid          # pool floor x[3140..3380]
+# E. Still lava x[2360..2800], then the river x[2800..3400] off the cliff.
+lava   2360 860 440 240
+lava   2800 860 600 240  480 0
+block  2360 1100 280 40 solid        # floor x[2360..2640]
+block  2640 1100 100 40 cracked      # the pearl's tile x[2640..2740]
+block  2740 1100 660 40 solid        # floor x[2740..3400]
 
-# Hidden pearl: in a water pocket under the pool's cracked floor tile. Slam
+# Hidden pearl: in a water pocket under the still lava's cracked tile. Slam
 # through it as the fireball, switch to the water ball while falling through
 # the air gap, grab the pearl, then burst back up and switch to the fireball
 # before re-entering the lava.
-water 3000 940 180 100               # pocket x[3000..3180] y[940..1040]
-block 2900 840 100 560 solid         # pocket's left side
-block 3180 840 200 560 solid         # pocket's right side
-block 3000 1040 180 360 solid        # pocket's floor
-pearl 3090 1010
+water  2600 1240 180 100
+block  2360 1140 240 260 solid       # the pocket's left side
+block  2780 1140 620 260 solid       # its right side
+block  2600 1340 180 60 solid        # its floor
+pearl  2690 1310
 
-# The finish: 100 px above the lava, reached by a surface burst.
-block  3380 340 220 40 grass         # x[3380..3600]
-block  3380 380 220 1020 solid       # pool's right wall
-finish 3430 240 140 110
+# The waterfall across the leap, and the flag beyond it.
+water  3640 440 80 60
+waterfall 3640 470 80 1110
+water  3640 1540 80 60
+block  3620 400 120 40 solid         # its spout
+block  3620 440 20 60 solid
+block  3720 440 20 60 solid
+block  3860 900 300 40 grass
+finish 3960 800 160 110

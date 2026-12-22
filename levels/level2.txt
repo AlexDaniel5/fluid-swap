@@ -1,69 +1,87 @@
-# Level 2: a water course built on currents (flowX flowY, px/s).
-#  1. Rapids. Drop off the spawn ledge into an enclosed tunnel whose current
-#     sweeps you right. Weave under, over, then under the marble baffles; an
-#     urchin hangs just past the first and another sits just past the second.
-#  2. Geyser. The rapids empty into a column of upwelling water. Hold up and
-#     it flings you onto a ledge 200 px up, which a normal burst (~170) can't reach.
-#  3. Backflow. A second tunnel runs against you faster than you can swim
-#     (420). Dash upstream (the dash ignores the current and refills in
-#     water), weaving over, under, then over three baffles between dashes.
-#  4. Finish. Surface in the still pool at the end and burst out to the flag.
+# Level 2: currents (flowX flowY, px/s), and what they can do for you.
+#
+# A. The rapids. Drop into a tunnel that sweeps you right: under a baffle,
+#    over the next, past an urchin after each.
+# B. The river launch. The rapids speed up and run off a cliff. Keep swimming
+#    right, burst out where the roof ends, and the river's speed carries you
+#    over a gap that no still-water burst can cross.
+# C. The whirlpool. Four currents chase each other round a pillar, all
+#    stronger than you swim. The only way out is a hole in the right wall
+#    with a current of its own pushing back: dash through it as you are swept
+#    past. Miss, and the whirlpool takes you round for another go.
+# D. The backflow. A tunnel that runs against you faster than you swim (420).
+#    Dash upstream (the dash ignores currents and refills in water), over one
+#    baffle and under the next.
+# E. The geyser flings you up to the flag.
 
 name  The Undertow
-size  4000 1800
+size  4300 1800
 spawn 220 680
-par   15                              # gold-medal time (s); silver within 1.5x
+par   11                              # gold-medal time (s); silver within 1.5x
 
 block  100 700 300 48 grass          # spawn ledge x[100..400]
 block  -40 0 40 1800 solid
-block  4000 0 40 1800 solid
-hazard 0 1600 4000 200
+block  4300 0 40 1800 solid
+hazard 0 1600 4300 200
 
-# 1. Rapids: water x[400..1800] y[760..1040], open to the sky only over
-# x[400..560] where you drop in. The tall geyser wall at its far end stops
-# anyone who jumps onto the tunnel roof from skipping it.
-water  400 760 1400 280  240 0       # rapids: flows right
+# A. The rapids x[400..1160] y[760..1040], open to the sky only where you
+# drop in.
+water  400 760 760 280  240 0
 block  360 748 40 292 solid          # left wall (under the ledge)
-block  360 1040 1640 60 solid        # floor x[360..2000]
-block  560 720 1200 40 grass         # roof x[560..1760]
-block  760 760 60 150 solid          # baffle: hangs, pass under
-block  1120 890 60 150 solid         # baffle: rises, pass over
-block  1480 760 60 150 solid         # baffle: hangs, pass under
-urchin 900 778 18 14                 # clings to the roof
-urchin 1260 1022 18 14               # sits on the floor
+block  360 1040 1440 60 solid        # floor x[360..1800]
+block  560 720 1000 40 grass         # roof x[560..1560]
+block  560 0 40 720 solid            # wall on the roof's start: no walking over
+block  700 760 60 150 solid          # baffle: hangs, pass under
+block  960 890 60 150 solid          # baffle: rises, pass over
+urchin 830 778 18 14                 # clings to the roof
+urchin 1085 1022 18 14               # sits on the floor
 
-# 2. Geyser: a column x[1800..1960] y[540..1040] welling upward. The ledge
-# sits 200 px above its surface.
-water 1800 540 160 500  0 -600       # geyser: flows up
-block 1760 0 40 760 solid            # left wall, full height
-block 1960 380 40 660 solid          # right wall
-block 1960 340 300 40 grass          # ledge x[1960..2260]
-checkpoint 2080 320               # lantern on the ledge after the geyser
+# B. The fast water x[1160..1800], off the cliff's edge. The roof stops at
+# 1560: hold up and right and you leave the water at nearly 900 px/s.
+water  1160 760 640 280  480 0
+block  2160 800 140 48 grass         # the far bank, 360 px on
+block  2160 848 140 552 solid
+checkpoint 2215 780
 
-# 3. Backflow: water x[2260..3300] y[420..620] flowing left, open to the sky
-# only over x[2260..2400]. Its roof is walled off at the start.
-water 2260 420 1040 200  -520 0      # backflow: flows left, faster than you swim
-block 2220 380 40 240 solid          # left wall (under the ledge)
-block 2220 620 1420 40 solid         # floor x[2220..3640]
-# The roof x[2400..3300] has a hole at x[3000..3080]: a still-water alcove
-# holding the hidden pearl, closed above, so it can only be entered from
-# below, against the backflow. Dash past the hole, then let the current
-# carry you back under it while holding up.
-block 2400 380 600 40 grass          # roof x[2400..3000]
-block 3080 380 220 40 grass          # roof x[3080..3300]
-water 3000 300 80 120                # the alcove x[3000..3080] y[300..420]
-block 2960 300 40 80 solid           # alcove's left wall
-block 3080 300 40 80 solid           # alcove's right wall
-block 2960 260 160 40 solid          # alcove's cap
-pearl 3040 330
-block 2400 0 40 380 solid            # wall on the roof's start
-block 2600 520 60 100 solid          # baffle: rises, pass over
-block 2900 420 60 100 solid          # baffle: hangs, pass under
-block 3150 520 60 100 solid          # baffle: rises, pass over
+# C. A still pool x[2300..2460] leads under the wall into the whirlpool
+# x[2460..3060] y[800..1360] round its pillar.
+water  2300 800 160 160
+block  2300 960 160 440 solid        # the pool's floor, the whirlpool's left wall
+block  2460 0 40 760 solid           # wall to the sky
+block  2460 760 640 40 solid         # roof
+block  2620 960 280 240 solid        # the pillar
+water  2460 800 440 160  350 0       # along the top, right
+water  2900 800 160 400  0 600       # down the right side
+water  2620 1200 440 160  -600 0     # back along the bottom
+water  2460 960 160 400  0 -600      # up the left side
+block  2460 1360 600 40 solid        # floor
+block  3060 800 40 230 solid         # right wall, with the way out y[1030..1150]
+block  3060 1150 40 250 solid
 
-# 4. The still exit pool x[3300..3600] y[300..620], and the flag above it.
-water  3300 300 300 320
-block  3260 260 40 120 solid         # pool's left lip
-block  3600 300 40 320 solid         # pool's right wall
-block  3600 260 300 40 grass         # finish platform x[3600..3900]
-finish 3680 160 160 110
+# D. The backflow x[3060..3760] y[990..1190], pouring into the whirlpool.
+water  3060 1030 40 120  -520 0
+water  3100 990 660 200  -520 0
+block  3100 1190 820 40 solid        # floor x[3100..3920]
+block  3280 1090 60 100 solid        # baffle: rises, pass over
+block  3480 990 60 100 solid         # baffle: hangs, pass under
+
+# The roof has a hole at x[3580..3660]: a still-water alcove holding the
+# hidden pearl, closed above, so it can only be entered from below, against
+# the backflow. Dash past the hole, then let the current carry you back
+# under it while holding up.
+block  3100 950 480 40 solid         # roof x[3100..3580]
+block  3660 950 100 40 solid         # roof x[3660..3760]
+water  3580 870 80 120               # the alcove
+block  3540 870 40 80 solid          # its walls and cap
+block  3660 870 40 80 solid
+block  3540 830 160 40 solid
+pearl  3620 900
+
+# E. The geyser x[3760..3920] y[860..1190]. The flag is 150 px above its
+# surface: within a plain burst, because once you bob at the top of a geyser
+# you can't dive back down for a longer run-up.
+water  3760 860 160 330  0 -600
+block  3720 0 40 950 solid           # left wall, to the sky
+block  3920 710 320 40 grass         # flag ledge
+block  3920 750 320 440 solid
+finish 4040 610 160 110

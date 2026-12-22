@@ -993,9 +993,9 @@ public final class CollisionTest {
             check("level " + (n + 1) + " passes terrain validation " + problems, problems.isEmpty());
         }
         World l2 = Level.build(1);
-        check("level 2 has its own size (4000x1800)", l2.width() == 4000 && l2.height() == 1800);
+        check("level 2 has its own size (4300x1800)", l2.width() == 4300 && l2.height() == 1800);
         World l3 = Level.build(2);
-        check("level 3 has its own size (3600x1800)", l3.width() == 3600 && l3.height() == 1800);
+        check("level 3 has its own size (4200x1800)", l3.width() == 4200 && l3.height() == 1800);
     }
 
     private static void testCurrentCarriesSwimmer() {

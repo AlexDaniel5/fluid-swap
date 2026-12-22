@@ -106,7 +106,42 @@ A running list of what has been done and what is still worth doing.
   change (buttons in Xbox names, stick, the actions they drive), so a real
   pad can be checked button by button. Tested in `ControlsTest`.
 
+### Cycle 9: one interface
+- Settings screen (Sound / Game / Controls tabs) replaces the volume and
+  toggle rows that were on both menus and the separate Controls screen. All
+  of it now works from the keyboard and pad too (the rows were mouse-only);
+  volume bars can be dragged; fullscreen has a switch.
+- Level select: cards plus the selected level's details; starts on the first
+  unfinished level. Pause menu on a panel with the run so far.
+- HUD: form and ability keys lit by state, a tidy run panel, movement keys
+  along the bottom. The medium/speed readout is debug-only now.
+- On-screen hints name the pad's buttons while a pad is in use.
+- `Ui`: one set of widgets for every screen; shrinks to fit small windows.
+- Mouse presses instead of clicks, which Swing drops if the mouse moves.
+
+### Cycle 10: levels 1-5 rebuilt
+- The first five were rows of "cross this pit" beside the set-pieces of 6 and
+  7. Each keeps its own mechanic, and now builds on it. No new mechanics or
+  engine changes; braziers, gates and wisps still wait for level 6.
+  - 1: skipping stones over a stream that carries you back, a waterfall
+    threaded round beams, a plunge out of the bottom of the top pool.
+  - 2: rapids that launch you off a cliff, a whirlpool you dash out of.
+  - 3: a tower one slam goes right through, a window to dash through at a
+    jump's peak, dashes from waterfall to waterfall.
+  - 4: mid-air switching: falling through layered liquids, stepping pools, and
+    the same layers climbed in bursts.
+  - 5: geyser to waterfall with a switch between, a slam-and-switch lock, a
+    launch off a lava river through a waterfall.
+- New pearl spots in 1 and 4; pars retimed; routes and key-move tests rewritten.
+- Checked with two throwaway tools: a search bot that hunted for ways past each
+  stage with a move withheld (it found one over the top of level 5, now shut),
+  and the routes replayed with late, jittery inputs (as forgiving as 6 and 7).
+- Old ghosts of these levels are ignored (new fingerprints), but saved best
+  times aren't, so those medals no longer compare like for like.
+
 ## Next up
+
+- Play levels 1-5 by hand and retune the pars: they come from the scripted routes.
 
 - Try the gamepad on real hardware (Xbox and PlayStation, Linux and Windows)
   with `--padcheck`, then a level

@@ -207,13 +207,11 @@ public final class FeatureTest {
         World l2 = RouteTest.playLevel2(true, 60);
         check("level 2's route lights its lantern", l2.isFinished() && l2.activeCheckpoint() != null);
         World l3 = RouteTest.playLevel3(true, true);
-        check("level 3's route lights its lantern", l3.isFinished() && l3.activeCheckpoint() != null);
+        check("level 3's route ends on its last lantern", l3.isFinished() && l3.activeCheckpoint() == l3.checkpoints().get(1));
         World l4 = RouteTest.playLevel4(true);
-        check("level 4's route lights its lantern", l4.isFinished() && l4.activeCheckpoint() != null);
-        World l5 = RouteTest.playLevel5(3, true, false);
-        check("level 5's route lights both lanterns",
-                l5.isFinished() && l5.activeCheckpoint() == l5.checkpoints().get(1)
-                && count(l5, WorldEvent.CheckpointReached.class) == 2);
+        check("level 4's route ends on its last lantern", l4.isFinished() && l4.activeCheckpoint() == l4.checkpoints().get(1));
+        World l5 = RouteTest.playLevel5(4, true, false);
+        check("level 5's route lights its lantern", l5.isFinished() && l5.activeCheckpoint() != null);
         check("the scripted routes are deathless", l2.deaths() + l3.deaths() + l4.deaths() + l5.deaths() == 0);
     }
 

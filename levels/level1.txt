@@ -1,51 +1,69 @@
-# Level 1: a short, water-forward course. You spawn inside a floating square
-# of water, standing on a one-way platform (a line you can swim up through
-# but not sink down through). Burst up and leap across the gap to a second
-# square, ride the waterfall up to a third square with a grass block, then
-# make one last jump onto the dry finish platform off to the right.
-# Everything below the squares is a bottomless pit.
+# Level 1: swimming, bursting out, and falling. One big loop: skip up a chain
+# of floating pools, climb a waterfall round its beams, then sink out through
+# the bottom of the top pool and plunge back down to the flag.
+#
+# A. The skipping stones. Burst from the spawn pool across three small blocks
+#    of water, each a little higher than the last. A stream runs under them
+#    back to the spawn pool, so a miss costs a few seconds, not a life.
+# B. The threaded waterfall. Two beams jut into it from opposite sides: climb
+#    round one, then back round the other, past the urchin sitting on it.
+# C. The plunge. The top pool has no floor. Swim over the shaft, sink out of
+#    the bottom and fall between two urchins into the catch pool.
 #
 # Format: see src/fluidswap/LevelFile.java. Units are px, y points down.
 
 name  The Floating Pools
 size  2800 1700
 spawn 540 1080                       # standing on the spawn bar
-par   10                              # gold-medal time (s); silver within 1.5x
+par   12                              # gold-medal time (s); silver within 1.5x
 
-# Square 1 (spawn) x[300..780] y[900..1260]. The one-way bar runs through
-# its middle, so you can't sink past it: you progress by swimming up and out.
-water    300 900 480 360
-platform 465 1100 150
-
-# Side walls, and the bottomless pit below everything.
 block  -40 0 40 1700 solid
 block  2800 0 40 1700 solid
 hazard 0 1420 2800 280
 
-# Square 2, the leap target (~160 px gap). Its one-way line is its floor.
-water    940 900 480 360
-platform 940 1260 480
+# A. The spawn pool x[300..780] y[900..1260]. The one-way bar runs through
+# its middle, so you can't sink past it by accident.
+water    300 900 480 360
+platform 465 1100 150
 
-# Square 3 x[1360..2000] y[440..830], with one grass block for footing and
-# a sea urchin guarding the middle of it.
-water  1360 440 640 390
-block  1540 760 280 48 grass
-urchin 1680 742 18 14
+# The stones: 120 px apart, each 40-50 px higher. A burst rises ~170 px.
+water    900 860 130 160
+water    1150 810 130 160
+water    1400 760 130 160
 
-# The waterfall: climb it from square 2 up into square 3. It spans the
-# squares' shared x-range, from 40 px inside square 3 down to square 2's floor.
-waterfall 1360 480 60 780
+# The stream under them, flowing back into the spawn pool. Slower than you
+# swim, so you can also burst out of it up into the first stone.
+water    780 1140 980 120  -260 0
+platform 780 1260 980
 
-# A dry ledge at square 3's right edge, flush with its surface, with a
-# lantern: a missed last jump respawns here, not back in square 1.
-block      2000 440 100 40 grass
-checkpoint 2050 420
+# B. A dry ledge with the lantern, then the pool at the waterfall's foot.
+block      1640 720 110 40 grass
+checkpoint 1695 700
+water      1750 720 240 180
+platform   1750 900 240
+waterfall  1790 290 160 570
+block      1790 590 90 24 solid      # beam from the left: pass on its right
+block      1860 450 90 24 solid      # beam from the right: pass on its left
+urchin     1905 432 18 14
 
-# The finish: a dry grass platform off to the right, with the flag.
-block  2180 520 280 40 grass
-finish 2250 420 180 110
+# C. The top pool x[1700..2240] y[240..380], open underneath. Its right end
+# hangs over the shaft x[2030..2240]; the walls keep the shaft the only way on.
+water  1700 240 540 140
+block  1990 380 40 1040 solid        # the shaft's left wall, down to the pit
+block  2240 0 40 820 solid           # its right wall: swim out under it
+block  2030 540 60 20 solid
+urchin 2060 522 18 14
+block  2180 700 60 20 solid
+urchin 2210 682 18 14
 
-# Hidden pearl: in the air left of square 3, above the gap. Burst out of
-# square 3's surface near its left edge, drifting left, and dash left at the
-# top of the rise. A miss falls back into a pool.
-pearl 1100 262
+# The catch pool, deep enough to stop a fall from the top, and the flag.
+water    2030 920 400 300
+platform 2030 1220 400
+block    2430 840 330 40 grass
+block    2430 880 40 380 solid       # the pool's right wall
+finish   2550 740 160 110
+
+# Hidden pearl: in the air left of the top pool. Burst out of the pool near
+# its left edge, drifting left, and dash left at the top of the rise. A miss
+# falls back onto the stones or into the stream.
+pearl 1440 62

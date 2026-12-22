@@ -1,60 +1,91 @@
-# Level 3: a dry-land course that makes the dash and the slam mandatory.
-#  1. Dash gap. A 280 px gap: a plain jump carries ~190 px, so jump + dash.
-#  2. Cracked lid. Past the landing ledge a CRACKED slab covers a shaft, and
-#     a wall too tall to jump blocks the way on. Jump and slam (T) through it.
-#  3. Cistern. The wall stops short of the cistern floor: swim under it.
-#     Two urchins sit on the floor, so stay high.
-#  4. Urchin ledge. Burst out onto a ledge and hop the urchin in its middle.
-#  5. The climb. Leap into a floating pool and ride its waterfall up.
-#  6. Finish. Burst out of the top pool and dash across a 320 px gap.
+# Level 3: the dash and the slam, all the way down a ruined stair.
+#
+# A. The dash gap. 280 px: a plain jump carries ~190, so jump and dash.
+# B. The broken tower. Three cracked floors in a column: jump, slam once and
+#    crash through all three. The fourth floor is only cracked on its left:
+#    slam down the left side and it goes too, otherwise step over and slam
+#    again.
+# C. The cistern. Swim under the tower's wall, over the urchins.
+# D. The needle's eye. A pillar stands in the void with a small window in it,
+#    level with the top of a jump: jump, then dash straight through.
+# E. The curtains. Three thin waterfalls hang over the abyss, too far apart
+#    to jump. Clinging to one refills the dash, so dash from one to the next,
+#    each hanging lower, down to the flag.
 # Smashed slabs are mended when you respawn.
 
 name  The Sunken Stair
-size  3600 1800
-spawn 280 980
-par   18                              # gold-medal time (s); silver within 1.5x
+size  4200 1800
+spawn 280 480
+par   15                              # gold-medal time (s); silver within 1.5x
 
-# 1. Spawn ledge and the dash gap.
-block  160 1000 400 48 grass         # spawn ledge x[160..560]
 block  -40 0 40 1800 solid
-block  3600 0 40 1800 solid
-hazard 0 1600 3600 200
-block  840 1000 240 48 grass         # landing x[840..1080]
+block  4200 0 40 1800 solid
+hazard 0 1600 4200 200
 
-# 2. The cracked lid over the shaft, and the tall wall beyond it. The wall
-# stops 240 px above the cistern floor, leaving a gap to swim through.
-block 1080 1000 200 40 cracked       # the lid x[1080..1280]
-block 1280 560 60 700 solid          # the wall y[560..1260]
-block 1040 1048 40 452 solid         # shaft's left wall
+# A. Spawn ledge and the dash gap.
+block  160 500 400 48 grass          # spawn ledge x[160..560]
+block  840 500 200 48 grass          # landing x[840..1040]
 
-# 3. The cistern. Its floor x[1040..1940] has a CRACKED tile between the
-# two urchins, over a sealed pocket holding the hidden pearl: dive between
-# the urchins and slam underwater to break through, then swim back out.
-block 1040 1500 530 60 solid         # floor x[1040..1570]
-block 1670 1500 270 60 solid         # floor x[1670..1940]
-block 1570 1500 100 40 cracked       # the tile x[1570..1670]
-water 1570 1500 100 90               # pocket y[1500..1590]
-block 1530 1560 40 40 solid          # pocket's left wall
-block 1670 1560 40 40 solid          # pocket's right wall
-block 1570 1590 100 10 solid         # pocket's floor (above the pit)
-pearl 1620 1566
-water 1080 1200 820 300              # the cistern x[1080..1900] y[1200..1500]
-block 1900 1148 40 352 solid         # cistern's right wall
-urchin 1520 1482 18 14               # on the floor
-urchin 1720 1482 18 14
+# B. The tower x[1080..1280]: three cracked floors, then the half-cracked
+# one. Its right wall is far too tall to jump and stops 240 px above the
+# cistern's floor.
+block  1040 500 40 900 solid         # left wall
+block  1280 60 60 1060 solid         # right wall
+block  1080 500 200 40 cracked
+block  1080 630 200 40 cracked
+block  1080 760 200 40 cracked
+block  1080 900 100 40 cracked       # the fourth: cracked x[1080..1180]...
+block  1180 900 100 40 solid         # ...solid x[1180..1280]
 
-# 4. Ledge above the cistern's right wall, with an urchin to hop.
-block  1900 1100 340 48 grass        # x[1900..2240]
-checkpoint 1960 1080              # lantern on the urchin ledge, out of the cistern
-urchin 2090 1082 18 14
+# C. The cistern x[1080..1900] y[1060..1360]. Its floor has a CRACKED tile
+# between the two urchins, over a sealed pocket holding the hidden pearl:
+# dive between the urchins and slam underwater to break through, then swim
+# back out.
+water  1080 1060 820 300
+block  1080 1360 550 40 solid        # floor x[1080..1630]
+block  1730 1360 210 40 solid        # floor x[1730..1940]
+block  1630 1360 100 40 cracked      # the tile
+water  1630 1360 100 90              # pocket y[1360..1450]
+block  1590 1400 40 60 solid         # pocket's walls and floor
+block  1730 1400 40 60 solid
+block  1630 1450 100 10 solid
+pearl  1680 1426
+block  1900 1008 40 352 solid        # cistern's right wall
+urchin 1580 1342 18 14               # on the floor
+urchin 1780 1342 18 14
 
-# 5. Two floating pools (each on a one-way floor) joined by a waterfall.
-water     2400 760 400 300           # low pool x[2400..2800] y[760..1060]
-platform  2400 1060 400
-water     2600 300 400 260           # high pool x[2600..3000] y[300..560]
-platform  2600 560 400
-waterfall 2600 340 200 720
+# D. The ledge above the cistern x[1900..2160], and the pillar x[2420..2460]
+# with its window y[756..846] at the height of a jump's peak.
+block  1900 960 260 48 grass
+checkpoint 1970 940
+block  2420 300 40 456 solid
+block  2420 846 40 754 solid
+block  2510 960 190 48 grass         # the far side x[2510..2700]
+checkpoint 2590 940
 
-# 6. The finish, a dash-length leap from the top pool.
-block  3320 360 220 40 grass         # x[3320..3540]
-finish 3350 260 160 110
+# E. The curtains, 300 px apart, each falling from a marble spout into the
+# abyss. (The spouts are closed, so nobody bursts out over the top.)
+water     2860 700 60 60
+waterfall 2860 730 60 850
+water     2860 1540 60 60
+block     2840 660 100 40 solid
+block     2840 700 20 60 solid
+block     2920 700 20 60 solid
+
+water     3220 820 60 60
+waterfall 3220 850 60 730
+water     3220 1540 60 60
+block     3200 780 100 40 solid
+block     3200 820 20 60 solid
+block     3280 820 20 60 solid
+
+water     3580 940 60 60
+waterfall 3580 970 60 610
+water     3580 1540 60 60
+block     3560 900 100 40 solid
+block     3560 940 20 60 solid
+block     3640 940 20 60 solid
+
+# The flag, one last dash away.
+block  3880 1360 280 40 grass
+finish 3960 1260 160 110

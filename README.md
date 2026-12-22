@@ -31,82 +31,89 @@ There are seven levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
 level 1. The HUD shows the current level's name.
 
-**Level 1, "The Floating Pools"**, is a short, water-forward course (2800×1700) — bigger than the
-window, so a **camera** follows the character (clamped at the world edges). You
-spawn inside a **floating square of water** that rests on a **one-way platform**
-(a thin line you can swim up through but not sink down through). Burst up and
-leap across the gap to a second square, ride the single **waterfall** up to a
-third square with a **grass block**, then make one last jump out to the dry
-**finish** platform (set off to the right) with its flag pole. Everything below
-the squares is a bottomless **pit** — fall in and you die and respawn in the
-spawn square, or at the **lantern** on the small dry ledge beside square 3
-once you've lit it, so a missed last jump doesn't send you back to the start.
+**Level 1, "The Floating Pools"** (2800×1700), is one big loop through the
+air: up, across the top, and back down. It is bigger than the window, so a
+**camera** follows the character (clamped at the world edges). You spawn
+inside a **floating square of water** on a **one-way platform** (a thin line
+you can swim up through but not sink down through). Below everything is a
+bottomless **pit**: fall in and you die and respawn.
 
-**Level 2, "The Undertow"** (4000×1800), is a water course built on
-**currents**: pools that flow (see *Currents* below).
+1. **The skipping stones.** Burst from the spawn pool across three small
+   blocks of water, each a little higher than the last. A stream runs under
+   them back to the spawn pool, so a miss costs a few seconds, not a life.
+2. **The threaded waterfall.** Two beams jut into it from opposite sides.
+   Climb round one, then back round the other, past the urchin sitting on it.
+3. **The plunge.** The top pool has no floor. Swim out over the shaft, sink
+   through the bottom and fall ~540 px between two urchins into the catch
+   pool, then burst out to the flag.
 
-1. **Rapids.** Drop off the spawn ledge into an enclosed tunnel whose current
-   (240 px/s, rightward) sweeps you along. Weave under, over, then
-   under three marble baffles. An urchin clings to the roof just past the
-   first and another sits on the floor just past the second, so time your
-   depth changes.
-2. **Geyser.** The rapids empty into a column of upwelling water
-   (600 px/s upward). Hold up and it flings you out well past a normal
-   surface burst, onto a ledge 200 px above the surface that a ~170 px burst
-   can't reach.
-3. **Backflow.** A second tunnel flows against you (520 px/s leftward),
-   faster than you can swim (`WATER_SPEED = 420`), so swimming alone loses
-   ground. Dash upstream (the dash ignores the current and refills in water),
-   lining up over, under, then over three baffles between dashes.
-4. **Finish.** Surface in the still pool at the end and burst out onto the
-   flag platform.
+**Level 2, "The Undertow"** (4300×1800), is built on **currents**: pools that
+flow (see *Currents* below).
 
-**Level 3, "The Sunken Stair"** (3600×1800), is a dry-land course that
-makes the dash and the slam mandatory:
+1. **Rapids.** Drop into a tunnel whose current (240 px/s) sweeps you right,
+   under one marble baffle and over the next, with an urchin after each.
+2. **The river launch.** The rapids speed up to 480 px/s and run off a cliff.
+   Hold up and right: you burst out where the roof ends at nearly 900 px/s,
+   and that speed carries you over a 360 px gap that a burst out of still
+   water falls well short of.
+3. **The whirlpool.** Four currents chase each other round a pillar, all too
+   strong to swim against. The only way out is a hole in the right wall that
+   has a current of its own pushing back. **Dash** through it as you are swept
+   past. If you miss, the whirlpool takes you round for another go.
+4. **Backflow.** Past the hole, a tunnel flows against you (520 px/s), faster
+   than you can swim (`WATER_SPEED = 420`). Dash upstream (the dash ignores
+   the current and refills in water), over one baffle and under the next.
+5. **Geyser.** An upwelling column (600 px/s) flings you up to the flag.
 
-1. **Dash gap.** You spawn on a ledge facing a 280 px gap. A plain jump
-   carries about 190 px, so you have to jump and then dash.
-2. **Cracked lid.** A `CRACKED` slab covers a shaft. Beyond it, a wall rises
-   440 px above the slab, far higher than a 144 px jump. Jump, then slam (T)
-   to smash through into the flooded cistern below.
-3. **Cistern.** The wall stops 240 px above the cistern floor, so you swim
-   under it. Two urchins sit on the floor, so stay high.
-4. **Urchin ledge.** Burst out of the water onto a ledge and hop the urchin
-   in its middle.
-5. **The climb.** Leap into a floating pool and ride its waterfall up to a
-   second pool.
-6. **Finish.** Burst out of the top pool and dash across a 320 px gap to the
-   flag.
+**Level 3, "The Sunken Stair"** (4200×1800), is about the dash and the slam,
+and goes downhill all the way:
 
-**Level 4, "The Tempered Vault"** (3600×1800), is the level where the form
-toggle (**E**, see *Forms* below) is mandatory. Three pits, each 480 px wide,
-are too wide to jump or dash across, so you have to drop into them:
+1. **Dash gap.** 280 px. A plain jump carries about 190, so jump, then dash.
+2. **The broken tower.** Three `CRACKED` floors in a column, beside a wall far
+   too tall to jump. Jump and slam (T) once, and you crash through all three.
+   The fourth floor is only cracked on its left: line the slam up down the
+   left side and it goes too. Otherwise step over and slam again.
+3. **Cistern.** Swim under the tower's wall and over two urchins, then burst
+   out onto the ledge.
+4. **The needle's eye.** A pillar stands in the void with a small window in
+   it, level with the top of a jump. Jump, and dash straight through at the
+   peak.
+5. **The curtains.** Three thin waterfalls hang over the abyss, 300 px apart.
+   Clinging to a waterfall refills the dash, so dash from one to the next,
+   each hanging lower than the last, and on to the flag.
 
-1. **Lava pit.** Start as the water ball. Press **E** to become the fireball
-   before stepping off the spawn ledge, then swim the lava.
-2. **Water pit.** On the next ledge, press **E** back to the water ball before
-   dropping in.
-3. **Lava pit.** Press **E** to become the fireball again and swim across.
-4. **Finish.** Jump up to the flag on the dry platform.
+**Level 4, "The Tempered Vault"** (4050×1800), is the level of the form
+toggle (**E**, see *Forms* below), first on solid ground and then in mid-air:
 
-**Level 5, "The Crucible"** (3600×1800), closes out the first five levels. Each stage combines
-two or more of the earlier mechanics:
+1. **Lava pit.** Too wide to jump and dash. Become the fireball before you
+   step off, and swim it.
+2. **The layered shaft.** Water, lava and water hang one under another with
+   200 px of air between them. Sink out of the bottom of each layer and switch
+   as you fall: you have about a third of a second.
+3. **The stepping pools.** Four small pools over the void, lava and water by
+   turns. Burst, switch in the air, land, burst again.
+4. **The tempering tower.** The shaft turned upside down. Burst up out of the
+   water, switch, catch the lava hanging above, burst out of that, switch
+   again, and out of the top onto the flag. The gaps are 180 px, just within
+   a burst's reach.
 
-1. **Cracked lid over lava.** A wall to the sky blocks the spawn ledge. The
-   only way on is down through the `CRACKED` lid past its end, and below it
-   is lava. Press **E** for the fireball, jump and slam.
-2. **Lava backflow.** The lava runs back toward the lid
-   (520 px/s), faster than you can swim. Dash upstream,
-   over the first baffle and under the second.
-3. **Lava geyser.** At the tunnel's end the lava wells upward
-   (600 px/s). Hold up and it flings you onto the ledge 200 px
-   above.
-4. **Waterfall curtain.** A waterfall pours from a pool in the ceiling,
-   across the gap ahead, into a pool below. Nothing passes over or under it,
-   and it douses the fireball. Press **E** for the water ball on the ledge,
-   jump into the curtain and move across it to the next ledge.
-5. **Last lava pool.** It's 480 px wide, too wide to jump. Press **E** for the
-   fireball, swim it and burst out onto the flag platform 100 px up.
+**Level 5, "The Crucible"** (4200×1800), closes out the first five levels.
+Each stage combines two or more of the earlier mechanics:
+
+1. **Cracked lids over lava.** A wall to the sky blocks the ledge. Press **E**
+   for the fireball, jump, and slam through both lids.
+2. **Lava backflow.** The lava runs back toward the lids (520 px/s), faster
+   than you can swim. Dash upstream, over the first baffle and under the
+   second.
+3. **The geyser and the curtain.** The lava geyser (600 px/s) flings you up
+   beside a waterfall. Switch to the water ball in the air, catch the
+   waterfall and climb it to the ledge, which is above the geyser's reach.
+4. **The steam lock.** A pool of water stands on a cracked floor, with lava a
+   long way below. Slam through the floor and switch to the fireball while
+   you fall.
+5. **The burning river.** Level 2's launch again, in lava, with a waterfall
+   hanging across the leap: burst out at full speed, switch in the air, and
+   fly through it onto the flag.
 
 Lava currents draw as yellow-hot flow lines.
 
@@ -157,13 +164,18 @@ mixes two earlier ideas:
 There are lanterns after the shelf's gate, on the far bank and at the top of
 the last geyser.
 
-`RouteTest` plays every level with a scripted route. For level 2 it
-also checks that the backflow can't be passed without dashing. For level 3, a layout change that
-breaks it fails the tests, and withholding either dash drops you into the pit.
-For level 4, a route that never presses **E** dies in the first lava pit.
-For level 5, the route stops pressing **E** after 0, 1 or 2 switches. It then
-boils under the lid, is doused by the curtain, or boils in the last pool. Without
-dashing it never gets up the backflow.
+`RouteTest` plays every level with a scripted route, so a layout change that
+breaks one fails the tests. It also withholds each level's key move:
+- Level 1: a missed stone drops you in the stream, which carries you back.
+- Level 2: without dashing you never leave the whirlpool (and it never kills
+  you), and the launch needs the river's speed.
+- Level 3: without the first dash you fall in the gap, without the curtains'
+  dashes you fall between them, and no plain jump gets through the needle's eye.
+- Level 4: a route that never presses **E** dies in the first lava pit, and
+  holding one form is fatal in both the shaft and the tower.
+- Level 5: the route stops pressing **E** after 0, 1, 2 or 3 switches. It then
+  boils under the lids, is doused by the curtain, boils under the steam lock,
+  or is doused in the last leap. Without dashing it never gets up the backflow.
 
 ## Requirements
 
@@ -219,9 +231,12 @@ or new levels without rebuilding. Settings and best times are saved per user
 as usual. If the game can't start (no level files), it says so in a dialog,
 since a double-clicked JAR has no terminal.
 
-The **level-select menu** shows one numbered button per level. Press its number
-key (1–9, or the keypad), pick it with **←/→** and **Enter**, or click it. Levels are numbered 1–7 in the order
-of the sections below.
+The **level-select menu** shows one numbered card per level, with the selected
+level's name, best time, par, medal and pearl below. Press a level's number
+key (1–9, or the keypad), pick it with the arrow keys and **Enter**, or click
+it. **Settings** is below the levels (press **↓** or **S**). The menu starts on
+the first level you haven't finished. Levels are numbered 1–7 in the order of
+the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
 platforms, water, waterfalls, hazards, the finish, urchins and the player.
@@ -256,18 +271,19 @@ while you're still rising cuts the jump short (`JUMP_CUT_SPEED = 400`), so a
 tap is a hop of about 45 px. Only jumps off the ground are cut: surface
 bursts, geysers, slam bounces and wisp bounces always go their full height.
 
-**Rebinding keys.** Open **Controls** from the level select (the button in the
-corner, or **C**) or from the pause menu. Each action has three key slots.
+**Rebinding keys.** Open **Settings**, then the **Controls** tab (**C** on the
+level select goes straight there). Each action has three key slots.
 Click a slot, or pick it with the arrow keys and Enter, then press the new
 key. Backspace or Delete empties a slot, and Esc cancels or goes back. A key
 does only one thing: if it is already used elsewhere, the two slots swap.
 The game refuses to leave an action with no key, and it keeps some keys for
 itself: Esc and P (pause), Enter and R (the end-screen buttons), and the
 audio keys M, - / + and [ / ]. Changes are saved straight away with the other
-settings, and **Reset to defaults** brings back the keys above. The HUD's
-control line always shows your current keys. (`Keymap` holds the bindings,
+settings, and **Reset to defaults** brings back the keys above. The tab also
+lists the gamepad's buttons and the fixed keys. The HUD always names your
+current keys (the first one for each action). (`Keymap` holds the bindings,
 `InputState` turns key events into `World.Input` calls through it, and
-`ControlsScreen` is the screen.)
+`ControlsPage` is the tab.)
 
 **Gamepad.** Plug one in at any time (a toast confirms it); a keyboard
 still works alongside it.
@@ -283,7 +299,9 @@ still works alongside it.
 | **A** on the end screens | next level / carry on |
 
 In the menus the D-pad or stick moves the highlight, **A** chooses, and
-**B**, **Start** or **Back** goes back (or resumes). Pulling the pad out
+**B**, **Start** or **Back** goes back (or resumes). **LB** and **RB** change tab
+in the settings. While you use the pad, the on-screen hints name its buttons
+instead of the keys. Pulling the pad out
 mid-level pauses the game. The pad buttons can't be rebound.
 
 Java has no gamepad API, and the game uses no libraries, so it reads pads
@@ -315,8 +333,7 @@ cross printing `B`, the pad's layout isn't being detected. Report the
 
 **Pause menu.** Esc opens it mid-level, and so does clicking away from the
 window. The world freezes, and the menu offers **Resume**, **Restart level**,
-**Controls** and **Level select**, plus the same audio row as the level-select menu. Click a
-button, or use ↑/↓ and Enter. Esc resumes and R restarts.
+**Settings** and **Level select**, under the run so far. Click a button, or use ↑/↓ and Enter. Esc resumes and R restarts.
 
 **Game loop.** `GamePanel` advances the world in fixed 1/60 s steps (the same
 step the tests use), running as many as real time calls for. The game runs at
@@ -376,10 +393,10 @@ progression, a little quicker. Each theme comes from a fixed seed, so it always
 plays the same way. Changing screens crossfades over two seconds, pausing ducks
 the music by about 10 dB, and it costs a few percent of one core.
 
-**Settings.** The level-select menu has an audio row: master, effects and music
-volume (ten steps each, with -/+ buttons or click a segment) and a sound on/off
-button. Master scales everything; effects and music each scale their own part. The hotkeys above work in-game too, where a short message confirms
-the change, and the pause menu has the same row. Settings are saved as you
+**Settings.** The **Sound** tab of the settings has master, effects and music
+volume (ten steps each: ←/→, or click or drag the bar) and a sound on/off
+switch. Master scales everything; effects and music each scale their own part. The hotkeys above work everywhere, and a short message confirms
+the change. Settings are saved as you
 change them (`Settings.java`, using Java's built-in `Preferences`: a small
 file under `~/.java/.userPrefs/fluidswap` on Linux and macOS, the registry on
 Windows) and restored on the next launch. If they can't be saved, the game
@@ -409,14 +426,14 @@ size, movement, dash and slam are identical. A death uses the same respawn as
 every other hazard, and that respawn returns you to the water ball.
 Switching into the wrong liquid, even while already inside it, is fatal.
 When a switch right where you are would kill you, a dotted ring in the other
-form's colour pulses around the orb and the HUD says `[E: UNSAFE here]`
+form's colour pulses around the orb and the HUD's form key says `Unsafe!`
 (`World.formSwitchUnsafe()`).
 
 ## Checkpoints
 
 Every level has **checkpoint lanterns** (`checkpoint x y` in a level file):
 small gilded lanterns on marble posts, set on the safe ledges between stages.
-Level 1 has one, levels 6 and 7 have three. Walking or jumping past one **lights** it, with a warm chime,
+Levels 1, 2 and 5 have one, levels 3 and 4 two, levels 6 and 7 three. Walking or jumping past one **lights** it, with a warm chime,
 a fountain of gold motes and a `CHECKPOINT` toast. From then on:
 
 - **Every death respawns at its foot**, not at the level's spawn. That
@@ -434,7 +451,7 @@ spawn: it must stand exactly on a block top, clear of terrain, hazards, pools
 and waterfalls.
 
 **Deaths.** The HUD counts deaths under the timer. The victory screen shows
-the count, or `DEATHLESS` in gold.
+the count, or `Deathless!` in gold.
 
 ## Braziers & gates
 
@@ -496,11 +513,11 @@ Restarting also drops it.
 
 | Level | Where | What it takes |
 |-------|-------|---------------|
-| 1 | In the air left of square 3, above the gap | Burst out of square 3 near its left edge, drifting left, and **dash** left near the top of the rise. Steer back right after and you land safely in square 2. |
+| 1 | In the air left of the top pool, high over the stones | Burst out of the pool near its left edge, drifting left, and **dash** left at the top of the rise. You fall back onto the stones or into the stream, and climb again. |
 | 2 | A still-water alcove cut into the backflow tunnel's roof, closed above | **Dash** upstream past the hole, then hold up and right and let the current carry you back under it until you rise in. |
 | 3 | A sealed pocket under a `CRACKED` tile in the cistern floor, between the two urchins | Line up between the urchins, dive, and **slam** underwater to break the tile. Swim back up out of the pocket. |
-| 4 | A small lava basin hanging over ledge B | Its rim is just above a jump's reach. Dive in pit B, **burst** out as the water ball beside it, drift left over the rim, and **switch to the fireball in mid-air** before you drop into the lava. Burst out over its tall left wall back onto the ledge. |
-| 5 | A water pocket under a `CRACKED` tile in the last lava pool's floor | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
+| 4 | Under a marble bell full of water, hanging over the second lava pool | Burst straight up out of the lava and **switch to the water ball in mid-air** to rise into the bell. Then sink back out of it and **switch to the fireball** before the lava. |
+| 5 | A water pocket under a `CRACKED` tile in the still lava below the steam lock | As the fireball, dive to the tile and **slam** through it. **Switch to the water ball while falling** through the air gap and into the pocket. Then **burst** back up and **switch to the fireball in mid-air** before you re-enter the lava. Each switch has a window of about a tenth of a second. |
 | 6 | Above the patrolling wisp in the wide void | **Slam** onto the wisp at the very top of its path (a window of about a quarter-second), rise straight up off the bounce, then **dash** on to the far ledge. A pop lower down bounces you short. |
 | 7 | Over the vault's roof, above a wisp that hovers there | Jump the vault's mouth onto its roof. Jump at the wisp from about 100 px away so you're above it at the peak, **slam** onto it, and rise straight up off the bounce. A plain jump from the roof falls about 30 px short. Then walk back and drop into the mouth. |
 
@@ -508,8 +525,7 @@ Each was placed with the physics in mind, and `RouteTest` plays every
 pearl route from spawn to flag. It also checks that the key move is needed:
 - Level 1 without the dash misses the pearl.
 - Level 3 without the slam can't break the tile.
-- Level 4 without the mid-air switch boils in the basin, and no fireball jump
-  from ledge B reaches it.
+- Level 4 without the mid-air switch is doused in the bell.
 - Level 5 without the first mid-air switch is doused in the pocket, and
   without the second it boils in the pool above.
 - Level 6 popping the wisp at the bottom of its path misses the pearl.
@@ -519,10 +535,10 @@ pearl route from spawn to flag. It also checks that the key move is needed:
 The view and the saved data:
 - The pearl bobs and twinkles. Picking it up throws gold sparkles, plays a
   glassy chime (`pearl_get`) and shows "PEARL! CARRY IT TO THE FLAG".
-- The HUD shows `PEARL: ?`, `PEARL: CARRYING` or `PEARL: FOUND`. The victory
-  screen says **HIDDEN PEARL FOUND!** the first time.
-- Each level button on the menu shows a gold pearl once found (a dotted ring
-  before), next to a `PEARLS n/7` total.
+- The HUD's pearl line reads `Hidden`, `Carrying` or `Found`. The victory
+  screen's pearl line says **Found!** the first time.
+- Each level card on the menu shows a gold pearl once found (a dotted ring
+  before), and the total (`n/7 pearls`) is under the title.
 - A pearl already found shows as a faint ghost in later runs, and you can
   still carry it again.
 - Found pearls are saved in the same `Preferences` store as best times, by
@@ -542,9 +558,9 @@ from the moment the level starts:
   advances when the world steps.
 
 The HUD shows the running time top-right, with the level's best under it.
-The victory screen shows the run's time and either **NEW BEST!** (with the old
+The victory screen shows the run's time and either **New best!** (with the old
 time) or the best and how far behind it you were. The level-select menu shows
-each level's best under its button, and the pause menu shows the current time
+each level's best on its card, and the pause menu shows the current time
 and best.
 
 Best times are saved per level (in milliseconds, keyed by level number) in the
@@ -560,8 +576,8 @@ found pearls).
 **Ghost.** Your fastest run of each level races you as a hollow,
 translucent orb in the form it was in, with a slowly turning ring of dots.
 It vanishes while that run was dead and fades out a moment after it reached
-the flag. The HUD shows its time (`GHOST 0:14.20`) next to the clock.
-`GHOST: ON/OFF` on the level select and pause menu hides it.
+the flag. The HUD shows its time under the clock. **Best-run ghost** in the
+settings hides it.
 
 - `Ghost.Recorder` samples the player 30 times per second of **level time**,
   not real time, so pauses, hit-stop and the untimed "YOU DIED" wait don't
@@ -575,37 +591,48 @@ the flag. The HUD shows its time (`GHOST 0:14.20`) next to the clock.
 
 **Splits.** The ghost remembers when it lit each checkpoint. Lighting one
 yourself shows how far ahead (`CHECKPOINT   -0.42`) or behind (`+1.05`)
-you are. The victory screen adds `GHOST -0.53` for the whole run.
+you are. The victory screen gives the difference for the whole run.
 
 **Medals.** Each level file can give a `par` time. A best time at or under
 par earns **gold**, within 1.5× par **silver**, and any finish **bronze**.
-Medals show on the level buttons (top-left, with the pearl top-right), the
-menu counts `GOLD n/7`, and the HUD shows `PAR` beside `BEST`. The clock
+Medals show on the level cards (top-left, with the pearl top-right), the
+menu counts `n/7 gold`, and the HUD shows the par above your best. The clock
 turns from ink to grey once a run goes past par. The victory screen names
 the medal, with a `!` when it's better than the level had.
 
 | Level | Par |
 |-------|-----|
-| 1 | 0:10.00 |
-| 2 | 0:15.00 |
-| 3 | 0:18.00 |
-| 4 | 0:14.00 |
-| 5 | 0:17.00 |
+| 1 | 0:12.00 |
+| 2 | 0:11.00 |
+| 3 | 0:15.00 |
+| 4 | 0:18.00 |
+| 5 | 0:16.00 |
 | 6 | 0:20.00 |
 | 7 | 0:25.00 |
 
 The pars sit just under what the scripted test routes take, which wait on
 conditions a skilled player doesn't.
 
-## Options
+## Settings screen
 
-Under the audio row on both menus are three toggles, saved with the other
-settings:
-- **GHOST**: show the best-run ghost.
-- **SHAKE**: screen shake on big hits (off for motion sensitivity; the
-  hit-stop freezes stay).
-- **HINTS**: the two control and movement lines at the top of the HUD. Off
-  leaves only the level name, the form line and the timer block.
+**Settings**, on the level select and the pause menu, holds every option in
+three tabs. ↑/↓ pick a row, ←/→ change it, **Tab** goes to the next tab and
+**Esc** goes back. Everything is saved as you change it.
+- **Sound**: sound on/off, and the master, effects and music volumes.
+- **Game**:
+  - **Fullscreen** (also **F11**; not remembered between runs).
+  - **Screen shake** on big hits (off for motion sensitivity; the hit-stop
+    freezes stay).
+  - **Best-run ghost**.
+  - **Control hints**: the movement keys along the bottom of the screen.
+- **Controls**: the keys for each action, the gamepad's buttons and the fixed
+  keys.
+
+**The HUD.** Top left is the orb's form, and a key each for dash, slam and
+switching form: gold when ready, grey when spent, and red with `Unsafe!` when
+switching here would kill you. Top right is the clock, with par, best, ghost,
+deaths and pearl below it. Debug mode adds what you're moving through and the
+speed it allows. In a window under 1040x680 the menus and HUD shrink to fit.
 
 ## Game feel
 
@@ -787,7 +814,6 @@ instead of reading counters.
 | `Pearl.java` | a level's hidden collectible (dropped on death unless banked, counts at the flag) |
 | `Ghost.java` | a recorded run (positions over level time, checkpoint splits): recording, playback, file format |
 | `GhostStore.java` | each level's best ghost, in memory and in `~/.fluidswap/ghosts` |
-| `OptionToggles.java` | the GHOST / SHAKE / HINTS toggle row on the menus |
 | `Wisp.java` | a void wisp: patrols on the world clock; lethal, but a slam pops it for a bounce |
 | `Brazier.java` | an elemental switch: lit by the fireball, doused by the water ball |
 | `Gate.java` | a portcullis that is solid until its braziers open it |
@@ -810,14 +836,18 @@ instead of reading counters.
 | `NativeCall.java` | calls a C function through `java.lang.foreign` (Java 22+), by reflection so the game still builds for Java 17 |
 | `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys, swaps, saving |
 | `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` through the `Keymap` |
-| `ControlsScreen.java` | the Controls screen for rebinding keys (from the level select or the pause menu) |
+| `SettingsScreen.java` | the settings screen: its tabs, selection and Back button |
+| `SettingsPage.java` | what a tab of the settings screen has to do |
+| `OptionsPage.java` | a tab of switches and volume bars (Sound and Game) |
+| `ControlsPage.java` | the Controls tab, for rebinding keys |
+| `Ui.java` | the shared look of the menus and HUD: panels, buttons, keycaps, switches, bars, hint lines |
 | `Camera.java` | follows the player, clamped to the world, plus screen shake |
 | `Particles.java` | the short-lived effects: splashes, smoke, afterimages, shockwaves, sparkles, the carried pearl |
 | `Renderer.java` | draws the world into the pixel canvas: backdrop, terrain, actors, particles; the debug hitboxes |
 | `Hud.java` | in-play text, timer, toasts, fades, and the victory and "YOU DIED" screens |
 | `Menu.java` | the level-select and pause menus |
-| `AudioControls.java` | the volume/mute row on both menus, and the audio hotkeys |
-| `PixelArt.java` | the palette, the art grid, pixel text and buttons: shared drawing helpers |
+| `AudioControls.java` | changes and saves the volumes and mute; the audio hotkeys |
+| `PixelArt.java` | the palette, the art grid and pixel text: shared drawing helpers |
 | `Settings.java` | saves and restores the audio settings, key bindings, best times and found pearls between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain, and the rest of the physics |
 | `RouteTest.java` | a scripted route through every level (and every pearl), and checks that each level needs its mechanics |
@@ -826,7 +856,7 @@ instead of reading counters.
 | `Music.java` | the generated background music: three themes, crossfades |
 | `GameAudio.java` | turns world events into sounds, once per event |
 | `AudioTest.java` | headless audio tests: assets, mixer, every trigger over real level routes |
-| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys, the Controls screen; and the gamepad |
+| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys; the settings screen and level select; and the gamepad |
 | `FeatureTest.java` | headless tests for the newer systems (checkpoints, ghosts, wisps, braziers and sigils, the frame clock), including over the real level routes |
 | `tools/SfxGen.java` | synthesizes the `assets/sfx/*.wav` files |
 

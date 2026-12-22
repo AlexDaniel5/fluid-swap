@@ -1,53 +1,69 @@
-# Level 4: the form toggle (E) is mandatory. Every pit is 480 px wide, wider
-# than a jump plus a dash reaches, so the only way across is down into the
-# liquid, in the right form.
-#  1. Spawn ledge, then lava. Switch to the fireball before stepping off.
-#  2. Landing ledge, then water. Switch back to the water ball.
-#  3. Ledge, then lava again. Switch to the fireball once more.
-#  4. Finish. A dry platform up and to the right, reached by a jump.
+# Level 4: the form toggle (E), first on solid ground and then in mid-air.
+#
+# A. A lava pit too wide to jump and dash. Become the fireball and swim it.
+# B. The layered shaft. Water, lava, water, hanging one under another with
+#    air between. Sink out of the bottom of each, and switch as you fall.
+# C. The stepping pools. Four small pools over the void, lava and water by
+#    turns: burst, switch in the air, land, burst again.
+# D. The tempering tower. The shaft turned upside down: burst up out of the
+#    water, switch, catch the lava above, and again, out onto the flag.
 
 name  The Tempered Vault
-size  3600 1800
-spawn 280 980
-par   14                              # gold-medal time (s); silver within 1.5x
+size  4050 1800
+spawn 280 480
+par   18                              # gold-medal time (s); silver within 1.5x
 
-block  160 1000 440 48 grass         # spawn ledge x[160..600]
 block  -40 0 40 1800 solid
-block  3600 0 40 1800 solid
-hazard 0 1600 3600 200
+block  4050 0 40 1800 solid
+hazard 0 1600 4050 200
 
-# Solid floor under everything, and solid cavern walls that bound each pit.
-block 0 1400 3600 60 solid           # floor
-block 0 1048 600 352 solid           # under spawn; pit A's left wall
-block 1080 1048 320 352 solid        # pit A's right wall; under ledge B
-block 1880 1048 360 352 solid        # pit B's right wall; under ledge C
-block 2720 1048 360 352 solid        # pit C's right wall; under ledge D
+# A. Spawn ledge x[160..500], the lava pit x[500..980], ledge B x[980..1180].
+block  160 500 340 48 grass
+block  0 548 500 292 solid
+lava   500 500 480 300
+block  500 800 480 40 solid
+block  980 500 200 48 grass
+block  980 548 200 992 solid         # under ledge B: the shaft's left wall
 
-# Pit A: lava, x[600..1080], between the spawn ledge and ledge B.
-lava  600 1000 480 400
-block 1080 1000 320 48 grass         # ledge B x[1080..1400]
+# B. The shaft x[1180..1380]: 200 px of air between the layers, enough for a
+# third of a second to switch in. The last layer runs under the right wall.
+block  1380 0 40 1400 solid
+water  1180 640 200 140
+lava   1180 980 200 140
+water  1180 1320 380 180
+block  1180 1500 380 40 solid
 
-# Hidden pearl: a small lava basin hanging over ledge B's right end. Its rim
-# (846) is just above a jump's reach, so a fireball can't hop in from the
-# ledge. A water ball bursting out of pit B does rise above it: drift left
-# over the rim, switch to the fireball in mid-air, and drop into the lava.
-# Its tall left wall stops a fireball launched out of pit A from dashing in,
-# and its solid floor keeps it clear of anyone on the ledge below.
-block 1260 760 20 160 solid          # tall left wall
-block 1380 846 20 74 solid           # right wall (the rim)
-block 1280 900 100 20 solid          # floor
-lava  1280 856 100 44                # the basin x[1280..1380] y[856..900]
-pearl 1330 872
+# C. Ledge C x[1560..1760], then the stepping pools: 150 px apart, each
+# 50 px higher. The next pool of the same kind is always 480 px on, so
+# skipping one takes a burst and a near-perfect dash.
+block  1560 1260 200 40 grass
+block  1560 1300 200 240 solid
+checkpoint 1660 1240
+lava   1910 1240 180 160
+water  2240 1190 180 160
+lava   2570 1140 180 160
+water  2900 1090 180 160
 
-# Pit B: water, x[1400..1880], between ledge B and ledge C.
-water 1400 1000 480 400
-block 1880 1000 360 48 grass         # ledge C x[1880..2240]
-checkpoint 2000 980               # lantern on ledge C, after the water pit
+# Hidden pearl: under a marble bell hanging over the second lava pool, full
+# of water and open only underneath. Burst straight up out of the lava,
+# switch on the way up, take the pearl, sink out of the bottom and switch
+# back before the lava.
+water  2610 860 100 100
+block  2600 820 120 40 solid
+block  2600 860 10 100 solid
+block  2710 860 10 100 solid
+pearl  2660 890
 
-# Pit C: lava, x[2240..2720], between ledge C and ledge D.
-lava  2240 1000 480 400
-block 2720 1000 360 48 grass         # ledge D x[2720..3080]
-
-# The finish: a dry platform up and right of ledge D, with the flag.
-block  3120 900 280 40 grass         # x[3120..3400]
-finish 3200 800 160 110
+# D. Ledge D x[3200..3400] and the tower x[3400..3600]. Lava hangs 180 px
+# above the water, and water 180 px above the lava.
+block  3200 1040 200 40 grass
+block  3200 1080 200 200 solid
+checkpoint 3280 1020
+block  3360 0 40 920 solid           # the tower's left wall, to the sky
+water  3400 1040 200 200
+block  3400 1240 200 40 solid
+lava   3400 720 200 140
+water  3400 400 200 140
+block  3600 360 40 920 solid         # the tower's right wall
+block  3600 320 320 40 grass         # flag ledge x[3600..3920]
+finish 3720 220 160 110

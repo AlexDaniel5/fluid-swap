@@ -462,28 +462,30 @@ public final class AudioTest {
         Rig r = route(() -> RouteTest.playLevel3(true, true), false);
         System.out.println("        level 3 route sounds: " + r.plays);
         check("level 3 route: finished with one completion chime", r.w.isFinished() && r.n(Sfx.LEVEL_COMPLETE) == 1);
-        check("level 3 route: both dashes heard", r.n(Sfx.DASH) == 2);
-        check("level 3 route: slam and one slab break", r.n(Sfx.SLAM_START) == 1 && r.n(Sfx.BLOCK_BREAK) == 1);
+        check("level 3 route: every dash heard (the gap, the needle's eye, the curtains)", r.n(Sfx.DASH) >= 5);
+        check("level 3 route: one slam, and the tower's floors breaking", r.n(Sfx.SLAM_START) == 1 && r.n(Sfx.BLOCK_BREAK) >= 2);
         check("level 3 route: jumps and landings heard", r.n(Sfx.JUMP_WATER) >= 3 && r.n(Sfx.LAND) >= 3);
-        check("level 3 route: splashing in and out", r.n(Sfx.SPLASH_IN) >= 2 && r.n(Sfx.SPLASH_OUT) >= 2);
-        check("level 3 route: waterfall caught, rush stopped at the end",
-                r.n(Sfx.WATERFALL_GRAB) >= 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
+        check("level 3 route: splashing in and out", r.n(Sfx.SPLASH_IN) >= 1 && r.n(Sfx.SPLASH_OUT) >= 1);
+        check("level 3 route: three curtains caught, rush stopped at the end",
+                r.n(Sfx.WATERFALL_GRAB) == 3 && !r.a.looping(Sfx.WATERFALL_LOOP));
         check("level 3 route: no deaths heard", r.n(Sfx.DEATH_PIT) + r.n(Sfx.DEATH_URCHIN) == 0);
     }
 
     private static void testPearlRouteSounds() {
         Rig r = route(() -> RouteTest.playLevel3(true, true, true, true), false);
-        check("level 3 pearl route: one pearl chime, two slabs broken",
-                r.n(Sfx.PEARL_GET) == 1 && r.n(Sfx.BLOCK_BREAK) == 2 && r.w.isFinished());
+        check("level 3 pearl route: one pearl chime, and the tile's slam and break",
+                r.n(Sfx.PEARL_GET) == 1 && r.n(Sfx.SLAM_START) == 2 && r.w.isFinished());
         Rig plain = route(() -> RouteTest.playLevel3(true, true), false);
+        check("level 3 pearl route: one more break than the main route",
+                r.n(Sfx.BLOCK_BREAK) == plain.n(Sfx.BLOCK_BREAK) + 1);
         check("level 3 main route: no pearl chime", plain.n(Sfx.PEARL_GET) == 0);
     }
 
     private static void testLevel4RouteSounds() {
         Rig r = route(() -> RouteTest.playLevel4(true), false);
         System.out.println("        level 4 route sounds: " + r.plays);
-        check("level 4 route: three form switches heard (2 fire, 1 water)",
-                r.n(Sfx.FORM_FIRE) == 2 && r.n(Sfx.FORM_WATER) == 1);
+        check("level 4 route: ten form switches heard (5 fire, 5 water)",
+                r.n(Sfx.FORM_FIRE) == 5 && r.n(Sfx.FORM_WATER) == 5);
         check("level 4 route: lava plunges and a water plunge",
                 r.n(Sfx.LAVA_IN) >= 2 && r.n(Sfx.SPLASH_IN) >= 1);
         check("level 4 route: one completion chime, no final fanfare",
@@ -494,23 +496,23 @@ public final class AudioTest {
     }
 
     private static void testLevel5RouteSounds() {
-        Rig r = route(() -> RouteTest.playLevel5(3, true, false), true);
+        Rig r = route(() -> RouteTest.playLevel5(4, true, false), true);
         System.out.println("        level 5 route sounds: " + r.plays);
-        check("level 5 route: slam through the lid into lava",
-                r.n(Sfx.SLAM_START) == 1 && r.n(Sfx.BLOCK_BREAK) == 1 && r.n(Sfx.LAVA_IN) >= 1);
+        check("level 5 route: slams through the lids and the lock into lava",
+                r.n(Sfx.SLAM_START) == 2 && r.n(Sfx.BLOCK_BREAK) >= 2 && r.n(Sfx.LAVA_IN) >= 1);
         check("level 5 route: dashes up the lava backflow", r.n(Sfx.DASH) >= 3);
-        check("level 5 route: three form switches heard (2 fire, 1 water)",
-                r.n(Sfx.FORM_FIRE) == 2 && r.n(Sfx.FORM_WATER) == 1);
-        check("level 5 route: the curtain caught as the water ball, rush stopped",
-                r.n(Sfx.WATERFALL_GRAB) >= 1 && !r.a.looping(Sfx.WATERFALL_LOOP));
+        check("level 5 route: four form switches heard (2 fire, 2 water)",
+                r.n(Sfx.FORM_FIRE) == 2 && r.n(Sfx.FORM_WATER) == 2);
+        check("level 5 route: both waterfalls caught as the water ball, rush stopped",
+                r.n(Sfx.WATERFALL_GRAB) >= 2 && !r.a.looping(Sfx.WATERFALL_LOOP));
         check("level 5 route: the last level ends with the final fanfare",
                 r.w.isFinished() && r.n(Sfx.ALL_COMPLETE) == 1 && r.n(Sfx.LEVEL_COMPLETE) == 0);
 
         Rig fire = route(() -> RouteTest.playLevel5(1, true, false), true);
         check("level 5 curtain as the fireball: doused", fire.n(Sfx.DEATH_DOUSE) == 1);
-        Rig pearl = route(() -> RouteTest.playLevel5(5, true, true), true);
-        check("level 5 pearl route: one pearl chime, two slabs broken",
-                pearl.n(Sfx.PEARL_GET) == 1 && pearl.n(Sfx.BLOCK_BREAK) == 2 && pearl.w.isFinished());
+        Rig pearl = route(() -> RouteTest.playLevel5(6, true, true), true);
+        check("level 5 pearl route: one pearl chime, a third slam for the tile",
+                pearl.n(Sfx.PEARL_GET) == 1 && pearl.n(Sfx.SLAM_START) == 3 && pearl.w.isFinished());
     }
 
     private static void testLevel6RouteSounds() {

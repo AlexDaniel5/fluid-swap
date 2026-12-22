@@ -8,7 +8,7 @@ import java.util.Map;
 /**
  * Which keys do what in a level. Each gameplay {@link Action} has up to
  * {@link #SLOTS} keys, and a key belongs to at most one action. The player
- * rebinds them on the Controls screen; {@link Settings} saves them.
+ * rebinds them on the settings screen's Controls tab; {@link Settings} saves them.
  *
  * <p>Some keys can't be bound because the game needs them for itself: Esc
  * and P (pause), Enter and R (the end-screen buttons), and the audio
@@ -16,11 +16,11 @@ import java.util.Map;
  */
 final class Keymap {
 
-    /** The gameplay controls, in the order the Controls screen lists them. */
+    /** The gameplay controls, in the order the Controls tab lists them. */
     enum Action {
         LEFT("Move left"),
         RIGHT("Move right"),
-        JUMP("Jump / swim / climb up"),
+        JUMP("Jump / swim up"),
         DOWN("Climb down"),
         DASH("Dash"),
         SLAM("Ground slam"),
@@ -103,7 +103,7 @@ final class Keymap {
      * success, or why it was refused.
      */
     String bind(Action a, int slot, int code) {
-        if (reserved(code)) return keyName(code) + " IS RESERVED";
+        if (reserved(code)) return keyName(code) + " is reserved";
         int[] mine = keys.get(a);
         int old = mine[slot];
         if (old == code) return null;
@@ -112,7 +112,7 @@ final class Keymap {
             for (int s = 0; s < SLOTS; s++) {
                 if (theirs[s] != code) continue;
                 if (b != a && old == NONE && count(b) == 1) {
-                    return keyName(code) + " IS " + b.label.toUpperCase() + "'S ONLY KEY";
+                    return keyName(code) + " is the only key for: " + b.label;
                 }
                 theirs[s] = old;
             }
@@ -125,7 +125,7 @@ final class Keymap {
     String clear(Action a, int slot) {
         int[] mine = keys.get(a);
         if (mine[slot] == NONE) return null;
-        if (count(a) == 1) return a.label.toUpperCase() + " NEEDS A KEY";
+        if (count(a) == 1) return a.label + " needs a key";
         mine[slot] = NONE;
         return null;
     }
@@ -147,16 +147,10 @@ final class Keymap {
         return sb.toString();
     }
 
-    /** The movement keys as pairs, e.g. "A/D or ←/→". */
-    String moveNames() {
-        StringBuilder sb = new StringBuilder();
-        int[] l = keys.get(Action.LEFT), r = keys.get(Action.RIGHT);
-        for (int s = 0; s < SLOTS; s++) {
-            if (l[s] == NONE && r[s] == NONE) continue;
-            if (sb.length() > 0) sb.append(" or ");
-            sb.append(l[s] == NONE ? "-" : keyName(l[s])).append('/').append(r[s] == NONE ? "-" : keyName(r[s]));
-        }
-        return sb.toString();
+    /** The name of {@code a}'s first key (it always has at least one). */
+    String firstName(Action a) {
+        for (int k : keys.get(a)) if (k != NONE) return keyName(k);
+        return "";
     }
 
     /** A short display name: arrows as ←→↑↓, otherwise the JDK's name. */

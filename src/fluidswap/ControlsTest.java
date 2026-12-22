@@ -26,7 +26,9 @@ public final class ControlsTest {
         testSaveAndLoad();
         testHeldAcrossTwoKeys();
         testOnePressPerPress();
-        testControlsScreenFlow();
+        testControlsTabFlow();
+        testSettingsNavigation();
+        testSettingsMouse();
         testReboundJumpWorksInALevel();
         testLinuxJoystickEvents();
         testXInputState();
@@ -62,10 +64,12 @@ public final class ControlsTest {
 
     private static void testHudNamesForDefaults() {
         Keymap k = new Keymap();
-        check("HUD move text is 'A/D or ←/→' (got '" + k.moveNames() + "')", k.moveNames().equals("A/D or ←/→"));
-        check("HUD jump text is 'Space/W/↑' (got '" + k.names(Action.JUMP, "/") + "')",
-                k.names(Action.JUMP, "/").equals("Space/W/↑"));
-        check("HUD climb-down text is 'S/↓'", k.names(Action.DOWN, "/").equals("S/↓"));
+        check("the HUD names each action's first key", k.firstName(Action.LEFT).equals("A")
+                && k.firstName(Action.RIGHT).equals("D") && k.firstName(Action.JUMP).equals("Space"));
+        k.clear(Action.LEFT, 0);
+        check("... or the next one if the first slot is empty", k.firstName(Action.LEFT).equals("←"));
+        check("jump's keys are listed as 'Space/W/↑'", k.names(Action.JUMP, "/").equals("Space/W/↑"));
+        check("climb down's keys are listed as 'S/↓'", k.names(Action.DOWN, "/").equals("S/↓"));
     }
 
     private static void testBindReplacesAndSwaps() {
@@ -189,10 +193,14 @@ public final class ControlsTest {
         return n;
     }
 
-    private static void testControlsScreenFlow() {
+    private static SettingsScreen settingsScreen(Keymap k, Settings st, AudioManager audio, boolean[] full) {
+        return new SettingsScreen(k, st, audio, new AudioControls(audio, st), () -> full[0], on -> full[0] = on);
+    }
+
+    private static void testControlsTabFlow() {
         Keymap k = new Keymap();
-        ControlsScreen cs = new ControlsScreen(k, Settings.memoryOnly(), AudioManager.silent(() -> 0L));
-        cs.open();
+        SettingsScreen cs = settingsScreen(k, Settings.memoryOnly(), AudioManager.silent(() -> 0L), new boolean[1]);
+        cs.open(SettingsScreen.CONTROLS);
         check("Enter on the first slot listens for a key", !cs.key(KeyEvent.VK_ENTER) && cs.capturing());
         cs.key(KeyEvent.VK_J);
         check("J now moves left", !cs.capturing() && k.actionFor(KeyEvent.VK_J) == Action.LEFT
@@ -204,17 +212,103 @@ public final class ControlsTest {
         cs.key(KeyEvent.VK_ENTER);
         cs.key(KeyEvent.VK_M);
         check("a reserved key while listening is refused", k.actionFor(KeyEvent.VK_J) == Action.LEFT);
+        cs.key(KeyEvent.VK_ENTER);
+        cs.key(KeyEvent.VK_TAB);
+        check("Tab while listening is bound, not a change of tab",
+                k.actionFor(KeyEvent.VK_TAB) == Action.LEFT && cs.tab() == SettingsScreen.CONTROLS);
         cs.key(KeyEvent.VK_RIGHT);   // left's second slot (←)
         cs.key(KeyEvent.VK_DELETE);
         check("Delete clears the selected slot", k.actionFor(KeyEvent.VK_LEFT) == null);
-        // Down to the button row (it keeps the column: Back), then left to Reset.
         for (int i = 0; i < Action.values().length; i++) cs.key(KeyEvent.VK_DOWN);
-        cs.key(KeyEvent.VK_LEFT);
         check("Enter on Reset doesn't close the screen", !cs.key(KeyEvent.VK_ENTER));
         check("Reset to defaults", k.isDefault());
-        cs.key(KeyEvent.VK_RIGHT);
-        check("Back closes the screen", cs.key(KeyEvent.VK_ENTER));
+        cs.key(KeyEvent.VK_DOWN);
+        check("Back, below it, closes the screen", cs.key(KeyEvent.VK_ENTER));
         check("Esc closes the screen", cs.key(KeyEvent.VK_ESCAPE));
+    }
+
+    private static void testSettingsNavigation() {
+        Settings st = Settings.memoryOnly();
+        AudioManager audio = AudioManager.silent(() -> 0L);
+        boolean[] full = {false};
+        SettingsScreen s = settingsScreen(new Keymap(), st, audio, full);
+        s.open();
+        check("the settings open on the Sound tab", s.tab() == SettingsScreen.SOUND);
+        s.key(KeyEvent.VK_ENTER);
+        check("Enter on the first row turns the sound off", audio.muted());
+        s.key(KeyEvent.VK_DOWN);
+        int master = audio.masterStep();
+        s.key(KeyEvent.VK_LEFT);
+        check("← on Master turns it down one, and the sound back on",
+                audio.masterStep() == master - 1 && !audio.muted());
+        for (int i = 0; i < 15; i++) s.key(KeyEvent.VK_LEFT);
+        check("... and stops at zero", audio.masterStep() == 0);
+        s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_DOWN);
+        int music = audio.musicStep();
+        s.key(KeyEvent.VK_RIGHT);
+        check("→ on Music turns it up one", audio.musicStep() == music + 1);
+
+        s.key(KeyEvent.VK_TAB);
+        check("Tab opens the Game tab", s.tab() == SettingsScreen.GAME);
+        s.key(KeyEvent.VK_ENTER);
+        check("Enter on Fullscreen switches the window", full[0]);
+        s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_LEFT);
+        check("← switches Screen shake off", !st.screenShake());
+        s.key(KeyEvent.VK_LEFT);
+        check("... and again leaves it off", !st.screenShake());
+        s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_SPACE);
+        s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_ENTER);
+        check("the ghost and the hints switch too", !st.ghostShown() && !st.controlHints());
+        s.key(KeyEvent.VK_DOWN);
+        check("Back is below the last row", s.key(KeyEvent.VK_ENTER));
+
+        s.open();
+        check("reopening remembers the tab", s.tab() == SettingsScreen.GAME);
+        s.key(KeyEvent.VK_UP);
+        s.key(KeyEvent.VK_RIGHT);
+        check("up from the first row is the tab bar, where → changes tab", s.tab() == SettingsScreen.CONTROLS);
+        s.key(KeyEvent.VK_RIGHT);
+        check("... wrapping round", s.tab() == SettingsScreen.SOUND);
+        s.key(KeyEvent.VK_PAGE_UP);
+        check("Page Up (the pad's LB) goes back a tab", s.tab() == SettingsScreen.CONTROLS);
+    }
+
+    /** The bars and switches under the mouse, found by drawing the screen as the game does. */
+    private static void testSettingsMouse() {
+        Settings st = Settings.memoryOnly();
+        AudioManager audio = AudioManager.silent(() -> 0L);
+        SettingsScreen s = settingsScreen(new Keymap(), st, audio, new boolean[1]);
+        s.open();
+        java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(1280, 720,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = img.createGraphics();
+        s.paint(g, 1280, 720, false, false);
+        // Master is the second row: sweep a press along it, then drag.
+        int y = 36 + 80 + 44 + 28 + 100 + 50;
+        java.util.Set<Integer> seen = new java.util.TreeSet<>();
+        int first = -1, last = -1;
+        for (int x = 660; x < 1000; x += 4) {
+            int before = audio.masterStep();
+            s.press(new java.awt.Point(x, y));
+            if (audio.masterStep() != before) {
+                if (first < 0) first = x;
+                last = x;
+            }
+            seen.add(audio.masterStep());
+        }
+        check("pressing along the Master bar reaches every step from 0 to 10 (" + seen + ")", seen.size() == 11);
+        s.press(new java.awt.Point(last, y));
+        s.drag(new java.awt.Point(first - 200, y + 300));
+        check("dragging far left of the bar turns it to zero, wherever the pointer strays", audio.masterStep() == 0);
+        s.press(new java.awt.Point(300, y));
+        s.drag(new java.awt.Point(last, y));
+        check("a drag that starts off the bar doesn't move it", audio.masterStep() == 0);
+        check("pressing a bar's row doesn't close the screen", !s.press(new java.awt.Point(300, y)));
+        g.dispose();
     }
 
     private static void testReboundJumpWorksInALevel() {
@@ -342,6 +436,11 @@ public final class ControlsTest {
         check("A on an end screen is the button (Enter)", keys.equals(java.util.List.of(KeyEvent.VK_ENTER)));
     }
 
+    private static final java.util.Map<String, Integer> PAD_BITS = java.util.Map.of(
+            "A", PadState.A, "B", PadState.B, "X", PadState.X, "Y", PadState.Y, "LB", PadState.LB,
+            "RB", PadState.RB, "D-pad ←", PadState.DPAD_LEFT, "D-pad →", PadState.DPAD_RIGHT,
+            "D-pad ↑", PadState.DPAD_UP, "D-pad ↓", PadState.DPAD_DOWN);
+
     private static void testPadInMenus() {
         World w = Level.build(2);
         InputState in = new InputState(new Keymap());
@@ -352,6 +451,19 @@ public final class ControlsTest {
         pc.update(new PadState(true, 0, 0.9, 0), PadControls.Mode.MENU, in, w.input(), keys::add);
         pc.update(pad(PadState.A), PadControls.Mode.MENU, in, w.input(), keys::add);
         pc.update(pad(PadState.B), PadControls.Mode.MENU, in, w.input(), keys::add);
+        java.util.List<Integer> tabs = new java.util.ArrayList<>();
+        pc.update(pad(PadState.LB), PadControls.Mode.MENU, in, w.input(), tabs::add);
+        pc.update(pad(PadState.RB), PadControls.Mode.MENU, in, w.input(), tabs::add);
+        pc.update(pad(0), PadControls.Mode.MENU, in, w.input(), tabs::add);
+        check("LB and RB change tab (Page Up / Page Down)",
+                tabs.equals(java.util.List.of(KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN)));
+        for (Action a : Action.values()) {
+            for (String name : PadControls.buttonNames(a)) {
+                Integer bit = PAD_BITS.get(name);
+                if (bit == null) continue; // the stick
+                check("the Controls tab is right that " + name + " is: " + a.label, PadControls.actionFor(bit) == a);
+            }
+        }
         check("in the menus the pad presses ↓ (once), → (stick), Enter (A) and Esc (B): " + keys,
                 keys.equals(java.util.List.of(KeyEvent.VK_DOWN, KeyEvent.VK_RIGHT, KeyEvent.VK_ENTER,
                         KeyEvent.VK_ESCAPE)));
@@ -462,15 +574,29 @@ public final class ControlsTest {
     private static void testLevelSelectArrows() {
         Settings settings = Settings.memoryOnly();
         AudioManager audio = AudioManager.silent(() -> 0L);
-        Menu m = new Menu(audio, settings, new AudioControls(audio, settings), OptionToggles.standard(audio, settings));
-        check("Enter before anything is highlighted chooses nothing", m.levelSelectKey(KeyEvent.VK_ENTER) < 0);
+        settings.recordTime(0, 12);
+        Menu m = new Menu(audio, settings);
+        check("the menu starts on the first level without a time", m.levelHighlighted() == 1);
+        m.openLevelSelect(0);
+        check("coming back from a level selects it", m.levelHighlighted() == 0);
+        check("Enter plays the selected level", m.levelSelectKey(KeyEvent.VK_ENTER) == 0);
         m.levelSelectKey(KeyEvent.VK_RIGHT);
-        check("the first → highlights level 1", m.levelHighlighted() == 0);
-        m.levelSelectKey(KeyEvent.VK_RIGHT);
-        check("→ again: level 2, and Enter chooses it", m.levelSelectKey(KeyEvent.VK_ENTER) == 1);
+        check("→: level 2", m.levelSelectKey(KeyEvent.VK_ENTER) == 1);
         m.levelSelectKey(KeyEvent.VK_LEFT);
         m.levelSelectKey(KeyEvent.VK_LEFT);
         check("← wraps to the last level", m.levelHighlighted() == Level.COUNT - 1);
+        check("a number key chooses its level", m.levelSelectKey(KeyEvent.VK_3) == 2);
+        check("a number past the last level chooses nothing",
+                Level.COUNT >= 9 || m.levelSelectKey(KeyEvent.VK_9) == -1);
+        m.levelSelectKey(KeyEvent.VK_DOWN);
+        check("↓ reaches the Settings button, and Enter opens it",
+                m.levelHighlighted() == -1 && m.levelSelectKey(KeyEvent.VK_ENTER) == Menu.OPEN_SETTINGS);
+        m.levelSelectKey(KeyEvent.VK_UP);
+        check("↑ goes back to the level", m.levelHighlighted() == Level.COUNT - 1);
+        m.openPause();
+        m.pauseKey(KeyEvent.VK_DOWN);
+        m.pauseKey(KeyEvent.VK_DOWN);
+        check("Settings is on the pause menu", m.pauseKey(KeyEvent.VK_ENTER) == Menu.PAUSE_SETTINGS);
     }
 
     private static void check(String name, boolean condition) {

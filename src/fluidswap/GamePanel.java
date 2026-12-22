@@ -5,6 +5,7 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyAdapter;
@@ -24,7 +25,7 @@ import javax.swing.SwingUtilities;
  * <p>The work itself lives in the parts it wires together:
  * {@link Keymap} and {@link InputState} (gameplay keys), {@link Camera}, {@link Particles},
  * {@link Renderer} (the world), {@link Hud} (in-play text and end screens),
- * {@link Menu}, {@link ControlsScreen} and {@link AudioControls} (the menus),
+ * {@link Menu} and {@link SettingsScreen} (the menus),
  * and {@link GameAudio}.
  */
 public final class GamePanel extends JPanel {
@@ -45,8 +46,7 @@ public final class GamePanel extends JPanel {
     private int levelIndex;       // 0-based, see Level.build(int)
     private boolean inMenu;       // the level select is showing
     private boolean paused;       // the pause menu is open over the level (the world doesn't step)
-    private boolean controlsOpen; // the Controls screen is over the level select or the pause menu
-    private String loadError;     // why the last level failed to load (shown on the menu), or null
+    private boolean settingsOpen; // the settings screen is over the level select or the pause menu
     private long frame;           // animation counter (it keeps running in the menu)
     // Hit-stop: the world freezes this many more seconds on a big hit, so it lands.
     private double hitStop;
@@ -66,6 +66,7 @@ public final class GamePanel extends JPanel {
     // The first gamepad plugged in (if this system can read one), and what its buttons do.
     private final Gamepad gamepad = Gamepad.open();
     private final PadControls padControls = new PadControls();
+    private boolean usingPad; // the last input came from the pad: the hints name its buttons
 
     // Sound: the manager plays everything; GameAudio turns world events into sounds.
     private final AudioManager audio;
@@ -73,7 +74,7 @@ public final class GamePanel extends JPanel {
     private final Settings settings;
     private final AudioControls audioControls;
     private final Menu menu;
-    private final ControlsScreen controls;
+    private final SettingsScreen settingsScreen;
 
     // Speedrun ghosts: the best run of this level (on this layout) races the
     // player, and this run is recorded in case it beats it.
@@ -95,11 +96,12 @@ public final class GamePanel extends JPanel {
         this.inMenu = levelIndex < 0;
         this.levelIndex = Math.max(0, levelIndex);
         World start;
+        String loadError = null;
         try {
             start = Level.build(this.levelIndex);
         } catch (RuntimeException e) {
             // A broken or missing level file: report it on the menu instead.
-            levelLoadFailed(this.levelIndex, e);
+            loadError = levelLoadFailed(this.levelIndex, e);
             start = new World(new Player(0, 0, Level.PLAYER_RADIUS));
             this.inMenu = true;
         }
@@ -113,18 +115,23 @@ public final class GamePanel extends JPanel {
         settings.loadInto(keymap);
         gameAudio = new GameAudio(audio);
         audioControls = new AudioControls(audio, settings);
-        menu = new Menu(audio, settings, audioControls, OptionToggles.standard(audio, settings));
-        controls = new ControlsScreen(keymap, settings, audio);
+        menu = new Menu(audio, settings);
+        if (loadError != null) menu.showError(this.levelIndex, loadError);
+        settingsScreen = new SettingsScreen(keymap, settings, audio, audioControls,
+                this::fullscreen, this::setFullscreen);
         startRecording();
         if (!inMenu) {
             gameAudio.levelStarted(world);
         }
         updateMusic();
 
+        setFocusTraversalKeysEnabled(false); // Tab changes tab on the settings screen
         addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
+                usingPad = false;
                 if (e.getKeyCode() == KeyEvent.VK_F11) {
-                    toggleFullscreen();
+                    setFullscreen(!fullscreen());
+                    audio.play(Sfx.UI_TOGGLE);
                     return;
                 }
                 onKey(e.getKeyCode());
@@ -136,37 +143,35 @@ public final class GamePanel extends JPanel {
 
         MouseAdapter mouse = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) {
-                if (controlsOpen) {
-                    handCursor(controls.hover(e.getPoint()));
+                Point p = uiPoint(e);
+                if (settingsOpen) {
+                    handCursor(settingsScreen.hover(p));
                 } else if (inMenu) {
-                    handCursor(menu.hoverLevelSelect(e.getPoint()));
+                    handCursor(menu.hoverLevelSelect(p));
                 } else if (paused) {
-                    handCursor(menu.hoverPause(e.getPoint()));
-                } else if (hud.hover(e.getPoint(), world)) {
+                    handCursor(menu.hoverPause(p));
+                } else if (hud.hover(p, world)) {
                     if (hud.buttonHovered()) audio.play(Sfx.UI_HOVER);
                     handCursor(hud.buttonHovered());
                 }
             }
-            @Override public void mouseClicked(MouseEvent e) {
-                if (controlsOpen) {
-                    if (controls.click(e.getPoint())) closeControls();
+            // Presses rather than clicks: Swing drops a click if the mouse moves at all during it.
+            @Override public void mousePressed(MouseEvent e) {
+                if (!SwingUtilities.isLeftMouseButton(e)) return;
+                Point p = uiPoint(e);
+                if (settingsOpen) {
+                    if (settingsScreen.press(p)) closeSettings();
                 } else if (inMenu) {
-                    int n = menu.clickLevelSelect(e.getPoint());
-                    if (n == Menu.OPEN_CONTROLS) {
-                        audio.play(Sfx.UI_SELECT);
-                        openControls();
-                    } else if (n >= 0) {
-                        audio.play(Sfx.UI_SELECT);
-                        loadLevel(n);
-                    }
-                    menu.takeOptionChange();
+                    chooseOnLevelSelect(menu.clickLevelSelect(p));
                 } else if (paused) {
-                    int item = menu.clickPause(e.getPoint());
+                    int item = menu.clickPause(p);
                     if (item >= 0) choosePause(item);
-                    menu.takeOptionChange();
-                } else if (hud.buttonAt(e.getPoint(), world)) {
+                } else if (hud.buttonAt(p, world)) {
                     playAgain();
                 }
+            }
+            @Override public void mouseDragged(MouseEvent e) {
+                if (settingsOpen && SwingUtilities.isLeftMouseButton(e)) settingsScreen.drag(uiPoint(e));
             }
         };
         addMouseListener(mouse);
@@ -233,36 +238,27 @@ public final class GamePanel extends JPanel {
 
     /** A key went down: the audio hotkeys work everywhere; the rest depends on the screen. */
     private void onKey(int c) {
-        if (controlsOpen && controls.capturing()) {
-            controls.key(c); // every key is a candidate binding
+        if (settingsOpen && settingsScreen.capturing()) {
+            settingsScreen.key(c); // every key is a candidate binding
             return;
         }
         String change = audioControls.hotkey(c);
         if (change != null) {
-            showToast(change);
+            hud.toast(change);
             return;
         }
-        if (controlsOpen) {
-            if (controls.key(c)) closeControls();
+        if (settingsOpen) {
+            if (settingsScreen.key(c)) closeSettings();
             return;
         }
         if (inMenu) {
             if (c == KeyEvent.VK_C) {
                 audio.play(Sfx.UI_SELECT);
-                openControls();
+                openSettings();
+                settingsScreen.open(SettingsScreen.CONTROLS);
                 return;
             }
-            int chosen = menu.levelSelectKey(c);
-            if (chosen >= 0) {
-                audio.play(Sfx.UI_SELECT);
-                loadLevel(chosen);
-                return;
-            }
-            int n = Menu.levelKey(c);
-            if (n >= 0 && n < Level.COUNT) {
-                audio.play(Sfx.UI_SELECT);
-                loadLevel(n);
-            }
+            chooseOnLevelSelect(menu.levelSelectKey(c));
             return;
         }
         if (paused) {
@@ -290,13 +286,25 @@ public final class GamePanel extends JPanel {
         input.key(c, true, world.input());
     }
 
+    /** Act on what was chosen on the level select: a level, {@link Menu#OPEN_SETTINGS}, or -1 for nothing. */
+    private void chooseOnLevelSelect(int choice) {
+        if (choice == -1) return;
+        audio.play(Sfx.UI_SELECT);
+        if (choice == Menu.OPEN_SETTINGS) openSettings(); else loadLevel(choice);
+    }
+
+    /** Whether the window is the borderless one that fills the screen. */
+    private boolean fullscreen() {
+        return SwingUtilities.getWindowAncestor(this) instanceof javax.swing.JFrame frame && frame.isUndecorated();
+    }
+
     /**
-     * F11: switch the window between a borderless window filling the screen
-     * and its normal size. The view already adapts to any window size.
+     * Switch the window between a borderless window filling the screen and its
+     * normal size (F11, or the settings screen). The view adapts to any window size.
      */
-    private void toggleFullscreen() {
-        if (!(javax.swing.SwingUtilities.getWindowAncestor(this) instanceof javax.swing.JFrame frame)) return;
-        boolean full = !frame.isUndecorated();
+    private void setFullscreen(boolean full) {
+        if (!(SwingUtilities.getWindowAncestor(this) instanceof javax.swing.JFrame frame)) return;
+        if (full == frame.isUndecorated()) return;
         java.awt.Rectangle before = frame.getBounds();
         frame.dispose(); // decoration can only change while not displayable
         frame.setUndecorated(full);
@@ -309,19 +317,12 @@ public final class GamePanel extends JPanel {
         frame.setVisible(true);
         requestFocusInWindow();
         input.releaseMovement();
-        audio.play(Sfx.UI_TOGGLE);
     }
 
     private java.awt.Rectangle windowedBounds;
 
     private void handCursor(boolean hand) {
         setCursor(Cursor.getPredefinedCursor(hand ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
-    }
-
-    /** Confirm something in-game (the menus show their controls instead). */
-    private void showToast(String text) {
-        if (inMenu || paused) return;
-        hud.toast(text);
     }
 
     // ------------------------------------------------------------- screens
@@ -343,26 +344,25 @@ public final class GamePanel extends JPanel {
         repaint();
     }
 
-    /** Show the Controls screen over the level select or the pause menu. */
-    private void openControls() {
-        controlsOpen = true;
-        controls.open();
+    /** Show the settings screen over the level select or the pause menu. */
+    private void openSettings() {
+        settingsOpen = true;
+        settingsScreen.open();
         setCursor(Cursor.getDefaultCursor());
     }
 
-    /** Back to the screen the Controls screen was opened from. */
-    private void closeControls() {
-        controlsOpen = false;
+    /** Back to the screen the settings were opened from. */
+    private void closeSettings() {
+        settingsOpen = false;
         input.clear(); // the keys may mean something else now
-        if (inMenu) menu.clearHover();
         setCursor(Cursor.getDefaultCursor());
     }
 
     /** Act on a pause-menu item. */
     private void choosePause(int item) {
         audio.play(Sfx.UI_SELECT);
-        if (item == Menu.PAUSE_CONTROLS) {
-            openControls(); // stays paused underneath
+        if (item == Menu.PAUSE_SETTINGS) {
+            openSettings(); // stays paused underneath
             return;
         }
         setPaused(false);
@@ -373,7 +373,7 @@ public final class GamePanel extends JPanel {
                 audio.stop(Sfx.DIED_TOLL, 350);
                 inMenu = true;
                 updateMusic();
-                menu.clearHover();
+                menu.openLevelSelect(levelIndex);
                 setCursor(Cursor.getDefaultCursor());
             }
             default -> { }
@@ -448,7 +448,7 @@ public final class GamePanel extends JPanel {
         try {
             next = Level.build(idx);
         } catch (RuntimeException e) {
-            levelLoadFailed(idx, e);
+            menu.showError(idx, levelLoadFailed(idx, e));
             if (!inMenu) {
                 inMenu = true;
                 gameAudio.leftGameplay();
@@ -456,14 +456,12 @@ public final class GamePanel extends JPanel {
             }
             return;
         }
-        loadError = null;
         levelIndex = idx;
         world = next;
         inMenu = false;
         updateMusic();
         renderer.forgetLevel();
         inMenu = false;
-        menu.clearHover();
         resetRunState();
         startRecording();
         gameAudio.levelStarted(world);
@@ -481,19 +479,19 @@ public final class GamePanel extends JPanel {
             resetRunState();
             startRecording();
             gameAudio.levelStarted(world);
-            showToast("RELOADED " + Level.file(levelIndex).getFileName());
+            hud.toast("RELOADED " + Level.file(levelIndex).getFileName());
         } catch (RuntimeException e) {
             System.err.println(e.getMessage());
-            showToast("RELOAD FAILED: SEE THE TERMINAL");
+            hud.toast("RELOAD FAILED: SEE THE TERMINAL");
         }
     }
 
-    /** Report a level that wouldn't load: all of it to the terminal, its first line on the menu. */
-    private void levelLoadFailed(int idx, RuntimeException e) {
+    /** Report a level that wouldn't load: all of it to the terminal, its first line (returned) for the menu. */
+    private static String levelLoadFailed(int idx, RuntimeException e) {
         String msg = e.getMessage() == null ? e.toString() : e.getMessage();
         System.err.println("Level " + (idx + 1) + " failed to load:\n" + msg);
         String first = msg.lines().findFirst().orElse(msg);
-        loadError = "LEVEL " + (idx + 1) + " WON'T LOAD: " + (first.length() > 90 ? first.substring(0, 87) + "..." : first);
+        return "Level " + (idx + 1) + " won't load: " + first;
     }
 
     /** Clear per-run state (inputs, effects, camera, HUD) at the start of a level or retry. */
@@ -518,15 +516,17 @@ public final class GamePanel extends JPanel {
         PadState s = gamepad.poll();
         if (gamepad.takeChange()) {
             boolean on = gamepad.connected();
+            if (!on) usingPad = false;
             System.out.println(on ? "Gamepad connected: " + gamepad.name() : "Gamepad disconnected");
-            showToast(on ? "GAMEPAD CONNECTED" : "GAMEPAD DISCONNECTED");
+            hud.toast(on ? "GAMEPAD CONNECTED" : "GAMEPAD DISCONNECTED");
             if (!on && !inMenu && !world.isFinished()) setPaused(true);
         }
-        PadControls.Mode mode = inMenu || paused || controlsOpen ? PadControls.Mode.MENU
+        if (s.buttons() != 0 || Math.hypot(s.lx(), s.ly()) > PadControls.PRESS) usingPad = true;
+        PadControls.Mode mode = inMenu || paused || settingsOpen ? PadControls.Mode.MENU
                 : Hud.buttonReady(world) ? PadControls.Mode.END_SCREEN : PadControls.Mode.PLAY;
         padControls.update(s, mode, input, world.input(), c -> {
             // While a new key is being bound, the pad can only cancel.
-            if (controlsOpen && controls.capturing() && c != KeyEvent.VK_ESCAPE) return;
+            if (settingsOpen && settingsScreen.capturing() && c != KeyEvent.VK_ESCAPE) return;
             onKey(c);
         });
     }
@@ -580,7 +580,7 @@ public final class GamePanel extends JPanel {
         } else if (e instanceof WorldEvent.PearlCollected pc) {
             particles.pearlPickup(pc.pearl());
             hitStop = Math.max(hitStop, 0.04);
-            showToast("PEARL! CARRY IT TO THE FLAG");
+            hud.toast("PEARL! CARRY IT TO THE FLAG");
         } else if (e instanceof WorldEvent.CheckpointReached cr) {
             int idx = world.checkpoints().indexOf(cr.checkpoint());
             recorder.split(idx, cr.time());
@@ -588,7 +588,7 @@ public final class GamePanel extends JPanel {
             String toast = cr.bankedPearl() ? "CHECKPOINT - PEARL SAFE" : "CHECKPOINT";
             double split = bestGhost != null ? bestGhost.split(idx) : Double.NaN;
             if (!Double.isNaN(split)) toast += "   " + Hud.delta(cr.time() - split);
-            showToast(toast);
+            hud.toast(toast);
         } else if (e instanceof WorldEvent.WispPopped wp) {
             particles.wispPop(wp);
             impact(0.04, 4, 0.18);
@@ -649,25 +649,42 @@ public final class GamePanel extends JPanel {
 
         if (inMenu) {
             renderer.paintBackdrop(g2, viewW, viewH, frame);
-            if (controlsOpen) {
-                controls.paint(g2, viewW, viewH, false);
-            } else {
-                menu.paintLevelSelect(g2, viewW, viewH, loadError);
+        } else {
+            Ghost.Pose ghost = bestGhost != null && settings.ghostShown() && !world.isFinished()
+                    ? bestGhost.at(world.levelTime()) : null;
+            renderer.paintWorld(g2, viewW, viewH, world, camera, particles,
+                    settings.pearlFound(levelIndex), ghost, frame);
+            if (showHitboxes) {
+                renderer.paintHitboxes(g2, world, camera, viewW, viewH);
             }
-            return;
         }
-        Ghost.Pose ghost = bestGhost != null && settings.ghostShown() && !world.isFinished()
-                ? bestGhost.at(world.levelTime()) : null;
-        renderer.paintWorld(g2, viewW, viewH, world, camera, particles,
-                settings.pearlFound(levelIndex), ghost, frame);
-        if (showHitboxes) {
-            renderer.paintHitboxes(g2, world, camera, viewW, viewH);
+        paintInterface(g2, viewW, viewH);
+    }
+
+    /** The HUD or menu on top of the scene, shrunk to fit if the window is small. */
+    private void paintInterface(Graphics2D g2, int viewW, int viewH) {
+        double scale = Ui.scaleFor(viewW, viewH);
+        Graphics2D g = Ui.scaled(g2, scale);
+        int w = (int) Math.ceil(viewW / scale), h = (int) Math.ceil(viewH / scale);
+        if (!inMenu && !paused) { // the pause menu shows the run itself
+            hud.paint(g, w, h, world, levelIndex, lastLevel(), settings, bestGhost, usingPad);
+            if (debug) hud.paintDebug(g, world);
         }
-        hud.paint(g2, viewW, viewH, world, levelIndex, lastLevel(), settings, bestGhost);
-        if (paused && controlsOpen) {
-            controls.paint(g2, viewW, viewH, true);
+        if (settingsOpen) {
+            settingsScreen.paint(g, w, h, !inMenu, usingPad);
+        } else if (inMenu) {
+            menu.paintLevelSelect(g, w, h, usingPad);
         } else if (paused) {
-            menu.paintPause(g2, viewW, viewH, world, levelIndex);
+            menu.paintPause(g, w, h, world, levelIndex, usingPad);
         }
+        // The Sound tab shows a volume change itself.
+        if (!settingsOpen || settingsScreen.tab() != SettingsScreen.SOUND) hud.paintToast(g, w);
+        g.dispose();
+    }
+
+    /** Where the mouse is in the interface's coordinates (see {@link Ui#scaleFor}). */
+    private Point uiPoint(MouseEvent e) {
+        double scale = Ui.scaleFor(viewWidth(), viewHeight());
+        return new Point((int) (e.getX() / scale), (int) (e.getY() / scale));
     }
 }

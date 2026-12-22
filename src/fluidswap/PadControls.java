@@ -11,7 +11,8 @@ import java.util.function.IntConsumer;
  * D-pad up jumps, X or RB dashes, B slams, Y or LB switches form, and Start
  * pauses; on the end screens A is the button (next level / retry). In the
  * menus the pad stands in for the keyboard: D-pad or stick to move the
- * highlight, A to choose, B (or Start, or Back) to go back or resume.
+ * highlight, A to choose, B (or Start, or Back) to go back or resume, and
+ * LB / RB to change tab on the settings screen.
  *
  * <p>Like the keys, the actions go through {@link InputState}, so a pad and
  * a keyboard can be used together. Only a press made during play counts in
@@ -47,6 +48,8 @@ final class PadControls {
             if (any(pressed, PadState.DPAD_DOWN | STICK_DOWN)) key.accept(KeyEvent.VK_DOWN);
             if (any(pressed, PadState.DPAD_LEFT | STICK_LEFT)) key.accept(KeyEvent.VK_LEFT);
             if (any(pressed, PadState.DPAD_RIGHT | STICK_RIGHT)) key.accept(KeyEvent.VK_RIGHT);
+            if (any(pressed, PadState.LB)) key.accept(KeyEvent.VK_PAGE_UP);
+            if (any(pressed, PadState.RB)) key.accept(KeyEvent.VK_PAGE_DOWN);
             if (any(pressed, PadState.A)) key.accept(KeyEvent.VK_ENTER);
             if (any(pressed, PadState.B | PadState.START | PadState.BACK)) key.accept(KeyEvent.VK_ESCAPE);
             return;
@@ -76,6 +79,19 @@ final class PadControls {
             case PadState.B -> Action.SLAM;
             case PadState.Y, PadState.LB -> Action.FORM;
             default -> null;
+        };
+    }
+
+    /** What the settings screen calls the buttons that do {@code a}: {@link #actionFor} the other way round. */
+    static String[] buttonNames(Action a) {
+        return switch (a) {
+            case LEFT -> new String[] {"Stick", "D-pad ←"};
+            case RIGHT -> new String[] {"Stick", "D-pad →"};
+            case DOWN -> new String[] {"Stick", "D-pad ↓"};
+            case JUMP -> new String[] {"A", "D-pad ↑"};
+            case DASH -> new String[] {"X", "RB"};
+            case SLAM -> new String[] {"B"};
+            case FORM -> new String[] {"Y", "LB"};
         };
     }
 
