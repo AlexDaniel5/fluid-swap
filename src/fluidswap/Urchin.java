@@ -2,8 +2,7 @@ package fluidswap;
 
 /**
  * A spiky sea urchin enemy. It sits still on the terrain; touching it kills the
- * player outright. Unlike falling into a {@link Hazard} (which auto-respawns),
- * an urchin death shows a "YOU DIED" screen and waits for the player to retry.
+ * player outright.
  *
  * Its lethal zone is a circle: the solid body plus part of the spine length, so
  * brushing just the spine tips is forgiving rather than an unfair box corner.

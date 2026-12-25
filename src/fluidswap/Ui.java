@@ -45,18 +45,17 @@ final class Ui {
     // The smallest window the screens are laid out for; a smaller one shrinks them.
     private static final int MIN_W = 1040, MIN_H = 680;
 
-    /** How much the interface shrinks to fit a small window (1 = not at all). */
+    /** How much the interface shrinks to fit a small window (1 = not at all); see {@link View#uiScale}. */
     static double scaleFor(int viewW, int viewH) {
         return Math.min(1, Math.min(viewW / (double) MIN_W, viewH / (double) MIN_H));
     }
 
-    /** A copy of {@code g2} drawing at {@link #scaleFor} scale; dispose it after use. */
+    /** A copy of {@code g2} drawing at {@code scale}, smoothed when that shrinks it; dispose it after use. */
     static Graphics2D scaled(Graphics2D g2, double scale) {
         Graphics2D g = (Graphics2D) g2.create();
-        if (scale < 1) {
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.scale(scale, scale);
-        }
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, scale < 1
+                ? RenderingHints.VALUE_INTERPOLATION_BILINEAR : RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.scale(scale, scale);
         return g;
     }
 
@@ -268,6 +267,37 @@ final class Ui {
             }
         }
     }
+
+    // The gear, one letter to an art pixel: its outline, its face, and the hole.
+    private static final String[] GEAR = {
+        "    #####    ",
+        " ## #ooo# ## ",
+        " #o##ooo##o# ",
+        "  #ooooooo#  ",
+        "###oo###oo###",
+        "#ooo#   #ooo#",
+        "#ooo#   #ooo#",
+        "#ooo#   #ooo#",
+        "###oo###oo###",
+        "  #ooooooo#  ",
+        " #o##ooo##o# ",
+        " ## #ooo# ## ",
+        "    #####    ",
+    };
+
+    /** The gear that opens the settings, filling {@code r} ({@link #GEAR_SIZE} square); gold when selected. */
+    static void gear(Graphics2D g, Rectangle r, boolean selected) {
+        for (int y = 0; y < GEAR.length; y++) {
+            for (int x = 0; x < GEAR.length; x++) {
+                char c = GEAR[y].charAt(x);
+                if (c == ' ') continue;
+                g.setColor(c == '#' ? OUTLINE : selected ? GOLD : MARBLE_HI);
+                g.fillRect(r.x + x * PX, r.y + y * PX, PX, PX);
+            }
+        }
+    }
+
+    static final int GEAR_SIZE = GEAR.length * PX;
 
     /** A medal: a ribbon-hung disc in bronze, silver or gold; nothing for {@code NONE}. */
     static void medal(Graphics2D g2, int cx, int cy, Settings.Medal medal) {

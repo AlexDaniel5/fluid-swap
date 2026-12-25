@@ -5,7 +5,6 @@ import static fluidswap.PixelArt.GOLD_DARK;
 import static fluidswap.PixelArt.HUD_INK;
 import static fluidswap.PixelArt.INK;
 import static fluidswap.PixelArt.MARBLE_HI;
-import static fluidswap.PixelArt.MARBLE_SHADE;
 import static fluidswap.PixelArt.PX;
 import static fluidswap.PixelArt.VOID;
 import static fluidswap.PixelArt.VOID_EDGE;
@@ -19,7 +18,7 @@ import java.util.List;
 
 /**
  * The two menus: the level select (a card per level, the chosen level's
- * details below them, and Settings) and the pause menu (Resume / Restart
+ * details below them, and a gear for the settings) and the pause menu (Resume / Restart
  * level / Settings / Level select). Everything can be chosen with the arrow
  * keys and Enter, the gamepad, or the mouse; both lead to the
  * {@link SettingsScreen}, where all the options are.
@@ -31,28 +30,17 @@ final class Menu {
 
     static final String[] PAUSE_ITEMS = {"Resume", "Restart level", "Settings", "Level select"};
     static final int PAUSE_RESUME = 0, PAUSE_RESTART = 1, PAUSE_SETTINGS = 2, PAUSE_LEVELS = 3;
-    /** What the level select returns for the Settings button. */
+    /** What the level select returns for the settings gear. */
     static final int OPEN_SETTINGS = -2;
 
     private static final int CARD_GAP = 20, DETAILS_W = 720, DETAILS_H = 116;
-
-    private static final List<Ui.Hint> LEVEL_HINTS = List.of(
-            new Ui.Hint("← →", "D-pad", "Choose"),
-            new Ui.Hint("Enter", "A", "Play"),
-            new Ui.Hint("S", "", "Settings"),
-            new Ui.Hint("C", "", "Controls"));
-    private static final List<Ui.Hint> PAUSE_HINTS = List.of(
-            new Ui.Hint("↑ ↓", "D-pad", "Choose"),
-            new Ui.Hint("Enter", "A", "Select"),
-            new Ui.Hint("Esc", "B", "Resume"),
-            new Ui.Hint("R", "", "Restart"));
 
     private final AudioManager audio;
     private final Settings settings;
 
     private final Rectangle[] cards = new Rectangle[Level.COUNT];
     private int level;            // the selected level (keyboard and mouse share it)
-    private boolean onSettings;   // the selection is on the Settings button below the levels
+    private boolean onSettings;   // the selection is on the settings gear, top right
     private int columns = Math.max(1, Level.COUNT); // cards per row, as last drawn
     private String error;         // why a level failed to load, until another is selected, or null
     private final Rectangle settingsBtn = new Rectangle();
@@ -70,10 +58,10 @@ final class Menu {
 
     // ------------------------------------------------------------ level select
 
-    /** The first level with no time yet, or level 1 if they're all done. */
+    /** The first level not finished yet, or level 1 if they're all done. */
     private int firstUnfinished() {
         for (int i = 0; i < Level.COUNT; i++) {
-            if (settings.bestTime(i) < 0) return i;
+            if (!settings.finished(i)) return i;
         }
         return 0;
     }
@@ -99,8 +87,8 @@ final class Menu {
     }
 
     /**
-     * A key on the level select: the arrows move the selection (down past the
-     * last row reaches Settings), Enter/Space choose it, and a number chooses
+     * A key on the level select: the arrows move the selection (up past the
+     * first row reaches the settings gear), Enter/Space choose it, and a number chooses
      * its level. Returns the level chosen (0-based), {@link #OPEN_SETTINGS}, or -1.
      */
     int levelSelectKey(int c) {
@@ -110,17 +98,17 @@ final class Menu {
             case KeyEvent.VK_LEFT -> selectLevel((level + n - 1) % n);
             case KeyEvent.VK_RIGHT -> selectLevel((level + 1) % n);
             case KeyEvent.VK_UP -> {
-                if (onSettings) selectLevel(level);
-                else if (level >= columns) selectLevel(level - columns);
-            }
-            case KeyEvent.VK_DOWN -> {
-                boolean lastRow = level / columns == (n - 1) / columns;
-                if (!lastRow) {
-                    selectLevel(Math.min(n - 1, level + columns));
+                if (level >= columns) {
+                    if (!onSettings) selectLevel(level - columns);
                 } else if (!onSettings) {
                     onSettings = true;
                     audio.play(Sfx.UI_HOVER);
                 }
+            }
+            case KeyEvent.VK_DOWN -> {
+                boolean lastRow = level / columns == (n - 1) / columns;
+                if (onSettings) selectLevel(level);
+                else if (!lastRow) selectLevel(Math.min(n - 1, level + columns));
             }
             case KeyEvent.VK_ENTER, KeyEvent.VK_SPACE -> {
                 return onSettings ? OPEN_SETTINGS : level;
@@ -176,8 +164,8 @@ final class Menu {
         return -1;
     }
 
-    /** The title, the level cards, the selected level's details and the Settings button. */
-    void paintLevelSelect(Graphics2D g, int viewW, int viewH, boolean pad) {
+    /** The title, the level cards, the selected level's details, and the settings gear in the corner. */
+    void paintLevelSelect(Graphics2D g, int viewW, int viewH) {
         int n = Level.COUNT, cx = viewW / 2;
         // As many cards to a row as fit at their smallest, then as wide as that leaves room for.
         int room = viewW - 80;
@@ -187,7 +175,7 @@ final class Menu {
         int cardH = rows > 1 ? 112 : 160;
         int cardsH = rows * cardH + Math.max(0, rows - 1) * CARD_GAP;
 
-        int total = 72 + 60 + 28 + cardsH + 20 + DETAILS_H + 24 + 48 + 20 + Ui.KEYCAP_H;
+        int total = 72 + 60 + 28 + cardsH + 20 + DETAILS_H;
         int y = Math.max(8, (viewH - total) / 2);
         Ui.title(g, "FLUID SWAP", cx, y + 36, 5, INK, GOLD);
         y += 72;
@@ -203,12 +191,12 @@ final class Menu {
         y += cardsH + 20;
 
         paintDetails(g, new Rectangle((viewW - DETAILS_W) / 2 / PX * PX, y, DETAILS_W, DETAILS_H));
-        y += DETAILS_H + 24;
+        if (n > 0 && error == null && settings.finishedOnlyOnAnotherLayout(level)) {
+            Ui.textCentered(g, "This level has changed since you finished it", cx, y + DETAILS_H + 14, Ui.SMALL, HUD_INK);
+        }
 
-        settingsBtn.setBounds(cx - 120, y, 240, 48);
-        Ui.button(g, "Settings", settingsBtn, onSettings);
-        y += 48 + 20 + Ui.KEYCAP_H / 2;
-        Ui.hints(g, cx, y, pad, HUD_INK, LEVEL_HINTS);
+        settingsBtn.setBounds(viewW - 24 - Ui.GEAR_SIZE, 24, Ui.GEAR_SIZE, Ui.GEAR_SIZE);
+        Ui.gear(g, settingsBtn, onSettings);
     }
 
     /** How many golds and pearls there are so far, under the title. */
@@ -240,8 +228,8 @@ final class Menu {
         Ui.title(g, String.valueOf(i + 1), r.x + r.width / 2, r.y + r.height / 2 - 4, 3, INK, null);
         Ui.medal(g, r.x + 26, r.y + 28, medal(i));
         Ui.pearl(g, r.x + r.width - 26, r.y + 28, settings.pearlFound(i));
-        if (best >= 0) {
-            Ui.textCentered(g, Settings.formatTime(best), r.x + r.width / 2, r.y + r.height - 26, Ui.SMALL,
+        if (settings.finished(i)) { // with no time, if only ever slowed down
+            Ui.textCentered(g, best >= 0 ? Settings.formatTime(best) : "Finished", r.x + r.width / 2, r.y + r.height - 26, Ui.SMALL,
                     selected ? INK : HUD_INK);
         }
     }
@@ -328,11 +316,11 @@ final class Menu {
     }
 
     /** The pause menu over the frozen scene: dim it, then a panel with the run so far and the buttons. */
-    void paintPause(Graphics2D g, int viewW, int viewH, World world, int levelIndex, boolean pad) {
+    void paintPause(Graphics2D g, int viewW, int viewH, World world, int levelIndex) {
         g.setColor(withAlpha(VOID, 170));
         g.fillRect(0, 0, viewW, viewH);
         int cx = viewW / 2, w = 520, h = 396;
-        int y = (viewH - (72 + 28 + h + 24 + Ui.KEYCAP_H)) / 2;
+        int y = (viewH - (72 + 28 + h)) / 2;
         Ui.title(g, "PAUSED", cx, y + 36, 5, MARBLE_HI, VOID_EDGE);
 
         Rectangle panel = new Rectangle((cx - w / 2) / PX * PX, y + 100, w, h);
@@ -356,6 +344,5 @@ final class Menu {
             pauseBtns[i].setBounds((cx - bw / 2) / PX * PX, by + i * (bh + 12), bw, bh);
             Ui.button(g, PAUSE_ITEMS[i], pauseBtns[i], i == pauseSel, Ui.HEAD);
         }
-        Ui.hints(g, cx, panel.y + h + 24 + Ui.KEYCAP_H / 2, pad, MARBLE_SHADE, PAUSE_HINTS);
     }
 }

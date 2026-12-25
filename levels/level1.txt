@@ -67,3 +67,9 @@ finish   2550 740 160 110
 # its left edge, drifting left, and dash left at the top of the rise. A miss
 # falls back onto the stones or into the stream.
 pearl 1440 62
+
+# Tips, shown while the player is in the box. They aren't part of the layout:
+# changing them leaves best times and ghosts alone.
+hint 300 900 480 360  Hold {jump} to swim up, and keep holding to burst out
+hint 1750 560 240 340  Hold {jump} to climb a waterfall, {down} to climb down
+hint 1980 240 260 140  Hold {down} to dive out through the bottom

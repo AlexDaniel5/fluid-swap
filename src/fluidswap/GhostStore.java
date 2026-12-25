@@ -12,19 +12,21 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Keeps each level's best-run {@link Ghost}, in memory and in a small binary
- * file per level ({@code ghosts/levelN.ghost} under {@link #home()}).
+ * Keeps the best-run {@link Ghost} of each layout of each level, in memory
+ * and in a small binary file each ({@code ghosts/levelN-<fingerprint>.ghost}
+ * under {@link #home()}). So a rebuilt level, or another set of levels, never
+ * costs a level its ghost. Older versions kept one {@code levelN.ghost} per
+ * level; it is still read, but never written.
  *
  * <p>Like {@link Settings}, storage is best-effort: if the folder can't be
  * written, the game prints one line and keeps ghosts for the session only.
- * A file that is unreadable, or recorded on a different layout of its level,
- * is ignored.
+ * A file that is unreadable, or isn't of the layout asked for, is ignored.
  */
 final class GhostStore {
 
     private final Path dir; // null: memory only
-    private final Map<Integer, Ghost> ghosts = new HashMap<>();
-    private final Map<Integer, Boolean> loaded = new HashMap<>();
+    // By file name; null where there is none to be found.
+    private final Map<String, Ghost> ghosts = new HashMap<>();
     private boolean warned;
 
     private GhostStore(Path dir) {
@@ -52,8 +54,8 @@ final class GhostStore {
         return new GhostStore(null);
     }
 
-    private Path file(int index) {
-        return dir.resolve("level" + (index + 1) + ".ghost");
+    private static String fileName(int index, long fingerprint) {
+        return "level" + (index + 1) + "-" + String.format("%08x", fingerprint) + ".ghost";
     }
 
     /**
@@ -61,19 +63,27 @@ final class GhostStore {
      * recorded on this layout ({@code fingerprint}).
      */
     Ghost best(int index, long fingerprint) {
-        if (dir != null && !loaded.containsKey(index)) {
-            loaded.put(index, true);
-            Path f = file(index);
-            if (Files.isRegularFile(f)) {
-                try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(f)))) {
-                    ghosts.put(index, Ghost.read(in));
-                } catch (IOException | RuntimeException e) {
-                    System.err.println("[ghosts] Ignoring an unreadable ghost file " + f + " (" + e + ")");
-                }
-            }
+        String name = fileName(index, fingerprint);
+        if (!ghosts.containsKey(name)) {
+            Ghost g = read(name, fingerprint);
+            if (g == null) g = read("level" + (index + 1) + ".ghost", fingerprint); // an older version's
+            ghosts.put(name, g);
         }
-        Ghost g = ghosts.get(index);
-        return g != null && g.fingerprint == fingerprint ? g : null;
+        return ghosts.get(name);
+    }
+
+    /** The ghost in the file {@code name}, or null if it isn't there, or isn't of this layout. */
+    private Ghost read(String name, long fingerprint) {
+        if (dir == null) return null;
+        Path f = dir.resolve(name);
+        if (!Files.isRegularFile(f)) return null;
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(Files.newInputStream(f)))) {
+            Ghost g = Ghost.read(in);
+            return g.fingerprint == fingerprint ? g : null;
+        } catch (IOException | RuntimeException e) {
+            System.err.println("[ghosts] Ignoring an unreadable ghost file " + f + " (" + e + ")");
+            return null;
+        }
     }
 
     /**
@@ -83,16 +93,16 @@ final class GhostStore {
     boolean offer(int index, Ghost run) {
         Ghost cur = best(index, run.fingerprint);
         if (cur != null && cur.time() <= run.time()) return false;
-        ghosts.put(index, run);
-        loaded.put(index, true);
+        String name = fileName(index, run.fingerprint);
+        ghosts.put(name, run);
         if (dir != null) {
             try {
                 Files.createDirectories(dir);
-                Path tmp = dir.resolve("level" + (index + 1) + ".ghost.tmp");
+                Path tmp = dir.resolve(name + ".tmp");
                 try (DataOutputStream out = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))) {
                     run.write(out);
                 }
-                Files.move(tmp, file(index), StandardCopyOption.REPLACE_EXISTING);
+                Files.move(tmp, dir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException | RuntimeException e) {
                 if (!warned) {
                     warned = true;

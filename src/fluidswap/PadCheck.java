@@ -28,6 +28,8 @@ final class PadCheck {
                 + System.getProperty("java.version") + "). Ctrl+C to stop.");
         out.println("Waiting for a pad...");
         Gamepad pad = Gamepad.open();
+        Padmap padmap = new Padmap();
+        Settings.open().loadInto(padmap); // the player's own buttons
         PadState last = PadState.NONE;
         while (true) {
             PadState s = pad.poll();
@@ -36,7 +38,7 @@ final class PadCheck {
                 last = PadState.NONE;
             }
             if (s.connected() && worthPrinting(last, s)) {
-                out.println(describe(s));
+                out.println(describe(s, padmap));
                 last = s;
             }
             LockSupport.parkNanos(1_000_000_000L / 60);
@@ -50,7 +52,7 @@ final class PadCheck {
     }
 
     /** One line: held buttons, the stick, and the actions they drive in a level. */
-    static String describe(PadState s) {
+    static String describe(PadState s, Padmap padmap) {
         List<String> held = new ArrayList<>();
         for (int i = 0; i < BUTTON_NAMES.length; i++) {
             if (s.has(1 << i)) held.add(BUTTON_NAMES[i]);
@@ -63,7 +65,7 @@ final class PadCheck {
         for (int bit = 1; bit <= PadControls.STICK_DOWN; bit <<= 1) {
             if ((all & bit) == 0) continue;
             String a = bit == PadState.START ? "PAUSE"
-                    : PadControls.actionFor(bit) == null ? null : PadControls.actionFor(bit).name();
+                    : padmap.actionFor(bit) == null ? null : padmap.actionFor(bit).name();
             if (a != null && !actions.contains(a)) actions.add(a);
         }
         return String.format(Locale.ROOT, "%-34s stick %+.2f %+.2f   -> %s",

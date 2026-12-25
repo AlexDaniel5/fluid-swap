@@ -14,15 +14,16 @@ import java.util.Map;
  * art grid, and the small drawing helpers every part of the view uses.
  *
  * <p>The world is drawn into a small canvas where one canvas pixel is one
- * art pixel ({@link #PX} screen pixels wide), with antialiasing off, then
- * blown up with nearest-neighbour scaling so every edge is a crisp, chunky
- * pixel. The menus and HUD are built from these in {@link Ui}.
+ * art pixel ({@link #PX} world px wide), with antialiasing off, then blown
+ * up by the {@link View}'s whole-number zoom with nearest-neighbour scaling,
+ * so every edge is a crisp, chunky pixel. The menus and HUD are built from
+ * these in {@link Ui}.
  */
 final class PixelArt {
 
     private PixelArt() {}
 
-    /** Screen pixels per art pixel. */
+    /** World px per art pixel (and the interface's thickest line, in its own units). */
     static final int PX = 4;
 
     // Palette: ivory marble, cool lavender-grey shadow, a touch of pale gold,
@@ -91,12 +92,12 @@ final class PixelArt {
         }
     }
 
-    /** Draw a low-res canvas over the screen with hard nearest-neighbour pixels. */
-    static void blowUp(Graphics2D g2, BufferedImage canvas) {
+    /** Draw a low-res canvas over the screen, each pixel a hard-edged square of {@code zoom} screen pixels. */
+    static void blowUp(Graphics2D g2, BufferedImage canvas, int zoom) {
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
                 RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
-        g2.drawImage(canvas, 0, 0, canvas.getWidth() * PX, canvas.getHeight() * PX, null);
+        g2.drawImage(canvas, 0, 0, canvas.getWidth() * zoom, canvas.getHeight() * zoom, null);
     }
 
     // ------------------------------------------------------------------ text

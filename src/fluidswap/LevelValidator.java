@@ -118,6 +118,12 @@ public final class LevelValidator {
             }
         }
 
+        for (HintZone h : w.hints()) {
+            if (!h.overlaps(0, 0, w.width(), w.height())) {
+                problems.add("hint at " + where.apply(h) + " is outside the world, so it would never show");
+            }
+        }
+
         // A checkpoint is a respawn point, so it must be as safe as the spawn:
         // clear of terrain, hazards and liquids, standing on something.
         for (Checkpoint c : w.checkpoints()) {

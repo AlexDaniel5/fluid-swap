@@ -5,7 +5,6 @@ import static fluidswap.PixelArt.GOLD_DARK;
 import static fluidswap.PixelArt.HUD_INK;
 import static fluidswap.PixelArt.INK;
 import static fluidswap.PixelArt.MARBLE_HI;
-import static fluidswap.PixelArt.MARBLE_SHADE;
 import static fluidswap.PixelArt.PX;
 import static fluidswap.PixelArt.VOID;
 import static fluidswap.PixelArt.pixelText;
@@ -20,10 +19,10 @@ import java.util.List;
 
 /**
  * Everything drawn over the scene in screen space while a level is on: the
- * form and ability keys, the clock and the run so far, short toasts, the
- * fade after a respawn, the slide into the void on a fall, and the two end
- * screens with their button ("LEVEL COMPLETE!" with the run's time, and
- * "YOU DIED" after an urchin).
+ * clock, the level's tips, short toasts, the fade after a respawn, the slide
+ * into the void on a death, and the "LEVEL COMPLETE!" screen with the run's
+ * time and its button. The rest of the run (its best, par, deaths) is on the
+ * pause menu, so that nothing but the clock is on screen in play.
  */
 final class Hud {
 
@@ -34,17 +33,23 @@ final class Hud {
      * held key or stray click right at the flag doesn't skip the screen.
      */
     private static final double BUTTON_DELAY = 0.6;
-    /** The "YOU DIED" Retry button waits for the death burst to play. */
-    private static final double DIED_BUTTON_DELAY = 0.9;
     private static final double TOAST_TIME = 1.4;
+    /** A tip stays this long after the player leaves its zone, so bobbing in and out of one doesn't flicker. */
+    private static final double TIP_LINGER = 1.0;
+    private static final double TIP_FADE = 0.2;
+
+    /** Why a run's time doesn't count: it was played slowed down, or on a level with changes that aren't saved. */
+    enum Untimed { SLOWED, DRAFT }
 
     /**
      * How a finished run went, for the victory screen: its medal (and whether
      * that's better than the level had), and how far ahead of (negative) or
-     * behind the best ghost it was (NaN with no ghost).
+     * behind the best ghost it was (NaN with no ghost). An
+     * {@code untimed} run (null if it isn't one) has no medal, and isn't
+     * measured against either.
      */
     record RunResult(double time, double prevBest, boolean newBest, boolean withPearl, boolean firstPearl,
-                     Settings.Medal medal, boolean medalUpgrade, double vsGhost) {}
+                     Settings.Medal medal, boolean medalUpgrade, double vsGhost, Untimed untimed) {}
 
     /** A time difference as a split: "-0.42" ahead, "+1.05" behind. */
     static String delta(double seconds) {
@@ -59,12 +64,17 @@ final class Hud {
     private double toastTime;
     private double respawnFade;
     private RunResult result;
+    // The tip on show, how long it has been, and how long since the player left its zone.
+    private HintZone tip;
+    private double tipShown, tipLeft;
     private final Rectangle overlayBtn = new Rectangle();
     private boolean btnHover;
     private final Keymap keymap;
+    private final Padmap padmap;
 
-    Hud(Keymap keymap) {
+    Hud(Keymap keymap, Padmap padmap) {
         this.keymap = keymap;
+        this.padmap = padmap;
     }
 
     /** A new run: no result yet, fade in from dark, button not hovered. */
@@ -72,6 +82,25 @@ final class Hud {
         result = null;
         respawnFade = RESPAWN_FADE;
         btnHover = false;
+        tip = null;
+    }
+
+    /** The tip on show, or null (for tests). */
+    HintZone tip() {
+        return tip;
+    }
+
+    /** Follow the player from one tip's zone to the next (only while playing). */
+    void tickTip(World world, double dt) {
+        HintZone here = world.isDead() ? null : world.hintHere();
+        if (here != null && here != tip) {
+            tip = here;
+            tipShown = 0;
+        }
+        if (tip == null) return;
+        tipShown += dt;
+        tipLeft = here != null ? 0 : tipLeft + dt;
+        if (tipLeft > TIP_LINGER) tip = null;
     }
 
     /** Fade in from dark (after a respawn). */
@@ -102,12 +131,9 @@ final class Hud {
         this.result = result;
     }
 
-    /** True when the victory "Next Level"/"Play Again" or the death "Retry" button is clickable. */
+    /** True when the victory screen's "Next level"/"Play again" button can be pressed. */
     static boolean buttonReady(World world) {
-        if (world.isFinished()) {
-            return world.finishElapsed() >= BUTTON_DELAY;
-        }
-        return world.isDead() && world.killedByEnemy() && world.deathElapsed() >= DIED_BUTTON_DELAY;
+        return world.isFinished() && world.finishElapsed() >= BUTTON_DELAY;
     }
 
     /** The pointer moved: track whether it is over a ready button. True if that changed. */
@@ -133,11 +159,9 @@ final class Hud {
      * gamepad's buttons instead of the keys.
      */
     void paint(Graphics2D g2, int viewW, int viewH, World world, int levelIndex, boolean lastLevel,
-               Settings settings, Ghost ghost, boolean pad) {
+               Settings settings, boolean pad) {
         if (world.isFinished()) {
             drawVictory(g2, viewW, viewH, world, levelIndex, lastLevel, pad);
-        } else if (world.isDead() && world.killedByEnemy()) {
-            drawDied(g2, viewW, viewH, world, pad);
         } else if (world.isDead()) {
             // Sink into the void toward the moment of respawn.
             int a = (int) Math.min(210, (world.deathElapsed() / World.DEATH_DURATION) * 230);
@@ -147,7 +171,8 @@ final class Hud {
                 case DOUSED -> "Doused…";
                 case BOILED -> "Boiled away…";
                 case WISP -> "Snuffed out by a wisp…";
-                default -> "Lost to the depths…";
+                case URCHIN -> "Pricked by an urchin…";
+                case PIT -> "Lost to the depths…";
             };
             pixelText(g2, epitaph, viewW / 2, viewH / 2, 12, 3,
                     withAlpha(MARBLE_HI, Math.min(255, a + 40)), null, true);
@@ -157,120 +182,52 @@ final class Hud {
                 g2.setColor(withAlpha(VOID, a));
                 g2.fillRect(0, 0, viewW, viewH);
             }
-            drawStatus(g2, viewW, viewH, world, levelIndex, settings, ghost, pad);
+            drawClock(g2, world);
+            if (tip != null && settings.tipsShown()) drawTip(g2, viewW / 2, viewH - 48, pad);
         }
     }
 
-    /**
-     * The form and abilities top left, the clock and the run top right, and
-     * (with the hints option on) the movement keys along the bottom.
-     */
-    private void drawStatus(Graphics2D g, int viewW, int viewH, World world, int levelIndex, Settings settings,
-                            Ghost ghost, boolean pad) {
-        drawAbilities(g, world, pad);
-        drawRun(g, viewW, world, levelIndex, settings, ghost);
-        if (settings.controlHints()) {
-            List<Ui.Hint> hints = List.of(
-                    new Ui.Hint(cap(Keymap.Action.LEFT) + " " + cap(Keymap.Action.RIGHT), "Stick", "Move"),
-                    new Ui.Hint(cap(Keymap.Action.JUMP), "A", "Jump / swim up"),
-                    new Ui.Hint(cap(Keymap.Action.DOWN), "Stick↓", "Climb down"),
-                    new Ui.Hint("Esc", "Start", "Pause"));
-            int w = Ui.hintsWidth(pad, hints) - 28, cy = viewH - 32;
-            Ui.plate(g, viewW / 2 - w / 2 - 16, cy - 20, w + 32, 40);
-            Ui.hints(g, viewW / 2, cy, pad, INK, hints);
-        }
+    /** How long the run has taken, top left. */
+    private static void drawClock(Graphics2D g, World world) {
+        String time = Settings.formatTime(world.levelTime());
+        // Wide enough for any digits, so the plate doesn't twitch as they change.
+        int w = Ui.textWidth(time.replaceAll("[0-9]", "0"), Ui.CLOCK) + 32;
+        Ui.plate(g, 16, 16, w, 48);
+        Ui.text(g, time, 32, 39, Ui.CLOCK, INK);
     }
 
-    /** An action's first key as one word, since a hint's keys are split at spaces ("Page Down" is one key). */
-    private String cap(Keymap.Action a) {
-        return keymap.firstName(a).replace(' ', '\u00a0');
+    /** The level's tip for this spot, its controls as keys, on a plate of its own. */
+    private void drawTip(Graphics2D g2, int cx, int cy, boolean pad) {
+        double alpha = Math.min(tipShown, TIP_LINGER - tipLeft) / TIP_FADE;
+        Graphics2D g = Ui.faded(g2, alpha);
+        int w = tipWidth(tip, pad), x = cx - w / 2;
+        Ui.plate(g, x - 20, cy - 24, w + 40, 48);
+        for (HintZone.Part p : tip.parts()) {
+            if (p.action() != null) {
+                x += Ui.keycap(g, keyName(p.action(), pad), x, cy) + TIP_GAP;
+            } else {
+                Ui.text(g, p.words(), x, cy, Ui.BODY, INK);
+                x += Ui.textWidth(p.words(), Ui.BODY) + TIP_GAP;
+            }
+        }
+        g.dispose();
     }
 
-    /**
-     * The form the orb is in, and a key for each ability: gold when it can be
-     * used, grey when it's spent, and red on the form key where switching
-     * would kill you.
-     */
-    private void drawAbilities(Graphics2D g, World world, boolean pad) {
-        Player p = world.player;
-        boolean fire = p.form() == Player.Form.FIRE;
-        boolean unsafe = world.formSwitchUnsafe();
-        String[] keys = pad ? new String[] {"X", "B", "Y"}
-                : new String[] {keymap.firstName(Keymap.Action.DASH), keymap.firstName(Keymap.Action.SLAM),
-                    keymap.firstName(Keymap.Action.FORM)};
-        String[] labels = {"Dash", "Slam", unsafe ? "Unsafe!" : "Switch"};
-        Color ready = GOLD, spent = MARBLE_SHADE;
-        Color[] faces = {p.dashReady() && p.dashCooldown() == 0 ? ready : spent,
-            p.slamReady() && p.slamCooldown() == 0 ? ready : spent,
-            unsafe ? new Color(232, 128, 120) : ready};
+    private static final int TIP_GAP = 10;
 
-        int x = 16, y = 16, h = 48, cy = y + h / 2;
-        int formW = Math.max(Ui.textWidth("Water", Ui.BODY), Ui.textWidth("Fire", Ui.BODY));
-        int switchW = Math.max(Ui.textWidth("Switch", Ui.SMALL), Ui.textWidth("Unsafe!", Ui.SMALL));
-        int w = 48 + formW + 20;
-        for (int i = 0; i < 3; i++) {
-            w += Ui.keycapWidth(keys[i]) + 8 + (i == 2 ? switchW : Ui.textWidth(labels[i], Ui.SMALL)) + 16;
+    /** How wide a tip is drawn, without its plate's margins. */
+    int tipWidth(HintZone tip, boolean pad) {
+        int w = -TIP_GAP;
+        for (HintZone.Part p : tip.parts()) {
+            w += TIP_GAP + (p.action() != null ? Ui.keycapWidth(keyName(p.action(), pad))
+                    : Ui.textWidth(p.words(), Ui.BODY));
         }
-        Ui.plate(g, x, y, w, h);
-        orb(g, x + 26, cy, fire);
-        Ui.text(g, fire ? "Fire" : "Water", x + 48, cy, Ui.BODY, INK);
-        x += 48 + formW + 20;
-        for (int i = 0; i < 3; i++) {
-            int kw = Ui.keycapWidth(keys[i]);
-            boolean lit = faces[i] != spent;
-            Ui.keycap(g, keys[i], new Rectangle(x, cy - Ui.KEYCAP_H / 2, kw, Ui.KEYCAP_H), faces[i],
-                    lit ? INK : HUD_INK);
-            x += kw + 8;
-            Ui.text(g, labels[i], x, cy, Ui.SMALL, i == 2 && unsafe ? Ui.ERROR : lit ? INK : HUD_INK);
-            x += (i == 2 ? switchW : Ui.textWidth(labels[i], Ui.SMALL)) + 16;
-        }
+        return w;
     }
 
-    /** A small picture of the orb in its current form. */
-    private static void orb(Graphics2D g2, int cx, int cy, boolean fire) {
-        Graphics2D d = (Graphics2D) g2.create();
-        d.translate(cx, cy);
-        d.scale(PX, PX);
-        d.setColor(fire ? new Color(104, 26, 10) : new Color(24, 70, 112));
-        PixelArt.disc(d, 0, 0, 4);
-        d.setColor(fire ? new Color(228, 92, 26) : new Color(58, 140, 196));
-        PixelArt.disc(d, 0, 0, 3);
-        d.setColor(fire ? new Color(255, 196, 70) : new Color(118, 196, 232));
-        PixelArt.disc(d, 0, fire ? 1 : 0, 1.6);
-        d.setColor(MARBLE_HI);
-        d.fillRect(-2, -2, 1, 1);
-        d.dispose();
-    }
-
-    /**
-     * The level's clock, then its par, best and ghost times, the deaths and
-     * the pearl. While the run is still inside par the clock is ink; past par
-     * it greys.
-     */
-    private void drawRun(Graphics2D g, int viewW, World world, int levelIndex, Settings settings, Ghost ghost) {
-        List<String[]> rows = new ArrayList<>();
-        if (world.par() > 0) rows.add(new String[] {"Par", Settings.formatTime(world.par())});
-        rows.add(new String[] {"Best", Settings.formatTime(settings.bestTime(levelIndex))});
-        if (ghost != null && settings.ghostShown()) {
-            rows.add(new String[] {"Ghost", Settings.formatTime(ghost.time())});
-        }
-        rows.add(new String[] {"Deaths", String.valueOf(world.deaths())});
-        boolean carrying = world.carryingPearl();
-        rows.add(new String[] {"Pearl", carrying ? "Carrying" : settings.pearlFound(levelIndex) ? "Found" : "Hidden"});
-
-        int w = 208, x = viewW - 16 - w, y = 16, line = 22;
-        Ui.plate(g, x, y, w, 52 + rows.size() * line + 8);
-        // Fixed-width slot for the time so the digits don't jiggle the layout.
-        int timeX = x + (w - Ui.textWidth("0:00.00", Ui.CLOCK)) / 2;
-        boolean underPar = world.par() <= 0 || world.levelTime() <= world.par();
-        Ui.text(g, Settings.formatTime(world.levelTime()), timeX, y + 26, Ui.CLOCK, underPar ? INK : HUD_INK);
-        int cy = y + 52 + line / 2 - 2;
-        for (String[] row : rows) {
-            boolean gold = carrying && row[0].equals("Pearl");
-            Ui.text(g, row[0], x + 16, cy, Ui.SMALL, HUD_INK);
-            Ui.textRight(g, row[1], x + w - 14, cy, Ui.SMALL, gold ? GOLD_DARK : INK);
-            cy += line;
-        }
+    /** What to press for {@code a}: its first key, or its first button on the pad. */
+    private String keyName(Keymap.Action a, boolean pad) {
+        return (pad ? padmap : keymap).firstName(a);
     }
 
     /** Debug mode only: what the orb is moving through, and how fast that lets it go. */
@@ -296,9 +253,14 @@ final class Hud {
         g2.fillRect(0, 0, viewW, viewH);
 
         RunResult r = result != null ? result : new RunResult(world.levelTime(), -1, false, false, false,
-                Settings.Medal.NONE, false, Double.NaN);
+                Settings.Medal.NONE, false, Double.NaN, null);
         List<String[]> rows = new ArrayList<>(); // label, value, "gold" if it's worth celebrating
-        if (r.newBest()) {
+        if (r.untimed() == Untimed.DRAFT) {
+            rows.add(new String[] {"Level", "Not saved yet, so nothing counts", ""});
+        } else if (r.untimed() == Untimed.SLOWED) {
+            rows.add(new String[] {"Time", "Not saved: the game was slowed", ""});
+            if (r.prevBest() >= 0) rows.add(new String[] {"Best", Settings.formatTime(r.prevBest()), ""});
+        } else if (r.newBest()) {
             rows.add(new String[] {"Best", r.prevBest() < 0 ? "First clear!"
                     : "New best! Was " + Settings.formatTime(r.prevBest()), "gold"});
         } else {
@@ -323,7 +285,8 @@ final class Hud {
         int cx = viewW / 2, w = 520, line = 32, h = 84 + rows.size() * line + 20;
         int y = (viewH - (72 + 28 + h + 24 + BTN_H + 48)) / 2;
         Graphics2D g = Ui.faded(g2, appear);
-        Ui.title(g, lastLevel ? "ALL LEVELS COMPLETE!" : "LEVEL " + (levelIndex + 1) + " COMPLETE!", cx, y + 36, 4,
+        boolean draft = r.untimed() == Untimed.DRAFT;
+        Ui.title(g, lastLevel && !draft ? "ALL LEVELS COMPLETE!" : "LEVEL " + (levelIndex + 1) + " COMPLETE!", cx, y + 36, 4,
                 INK, GOLD);
         Rectangle panel = new Rectangle((cx - w / 2) / PX * PX, y + 100, w, h);
         Ui.panel(g, panel);
@@ -339,41 +302,21 @@ final class Hud {
         if (r.withPearl()) Ui.pearl(g, panel.x + 40, panel.y + 40, true);
         g.dispose();
 
-        drawButton(g2, lastLevel ? "Play again" : "Next level", cx, panel.y + h + 24,
+        drawButton(g2, draft ? "Back to editor" : lastLevel ? "Play again" : "Next level", cx, panel.y + h + 24,
                 (world.finishElapsed() - 0.3) / 0.3, buttonReady(world), pad, HUD_INK);
-    }
-
-    /** "YOU DIED": the void closes in; pale lettering and a Retry button. */
-    private void drawDied(Graphics2D g2, int viewW, int viewH, World world, boolean pad) {
-        double e = world.deathElapsed();
-        double appear = Math.min(1.0, e / 0.5);
-        g2.setColor(withAlpha(VOID, (int) (appear * 210)));
-        g2.fillRect(0, 0, viewW, viewH);
-
-        int cx = viewW / 2, y = viewH / 2 - 130;
-        Graphics2D g = Ui.faded(g2, appear);
-        Ui.title(g, "YOU DIED", cx, y + 36, 6, MARBLE_HI, new Color(120, 60, 80));
-        Ui.textCentered(g, "Pricked by a sea urchin", cx, y + 104, Ui.BODY, MARBLE_SHADE);
-        g.dispose();
-
-        double btnAppear = (e - DIED_BUTTON_DELAY + 0.3) / 0.3;
-        String where = world.activeCheckpoint() != null ? "Back to the last lantern" : "Back to the start";
-        Graphics2D late = Ui.faded(g2, btnAppear);
-        Ui.textCentered(late, where + ". The clock keeps running.", cx, y + 136, Ui.SMALL, MARBLE_SHADE);
-        late.dispose();
-        drawButton(g2, "Retry", cx, y + 168, btnAppear, buttonReady(world), pad, MARBLE_SHADE);
     }
 
     private static final int BTN_W = 260, BTN_H = 52;
 
-    /** An end screen's button (laying out {@link #overlayBtn}) with its key hint below it. */
+    /** The victory screen's button (laying out {@link #overlayBtn}) with its key hint below it. */
     private void drawButton(Graphics2D g2, String label, int cx, int y, double appear, boolean ready, boolean pad,
                             Color hintInk) {
         if (appear <= 0) return;
         overlayBtn.setBounds((cx - BTN_W / 2) / PX * PX, y, BTN_W, BTN_H);
         Graphics2D g = Ui.faded(g2, appear);
         Ui.button(g, label, overlayBtn, btnHover && ready, Ui.HEAD);
-        Ui.hints(g, cx, y + BTN_H + 32, pad, hintInk, List.of(new Ui.Hint("Enter", "A", "Continue")));
+        Ui.hints(g, cx, y + BTN_H + 32, pad, hintInk, List.of(
+                new Ui.Hint("Enter", "A", "Continue"), new Ui.Hint("R", "", "Restart")));
         g.dispose();
     }
 }

@@ -34,6 +34,14 @@ interface SettingsPage {
     /** A key press while {@link #capturing}. */
     default void capture(int code) { }
 
+    /** True while waiting for a gamepad button rather than a key. */
+    default boolean capturingButton() {
+        return false;
+    }
+
+    /** A gamepad button (a {@link PadState} bit) pressed while {@link #capturingButton}. */
+    default void captureButton(int button) { }
+
     /** Select what's under {@code p}. True if something is. */
     boolean hover(Point p);
 

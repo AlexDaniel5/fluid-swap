@@ -137,12 +137,60 @@ A running list of what has been done and what is still worth doing.
   stage with a move withheld (it found one over the top of level 5, now shut),
   and the routes replayed with late, jittery inputs (as forgiving as 6 and 7).
 - Old ghosts of these levels are ignored (new fingerprints), but saved best
-  times aren't, so those medals no longer compare like for like.
+  times aren't, so those medals no longer compare like for like. (Fixed in
+  cycle 11.)
+
+### Cycle 11: records, joins and zoom
+- **Ghosts lost on restart.** Mended slabs went to the end of the block list, and
+  the fingerprint reads the list in order, so smashing a slab and restarting
+  gave the level a new fingerprint. The world now keeps its layout as built and
+  goes back to exactly that; the fingerprint is taken from it.
+- **Records per layout.** Best times and pearls are keyed by fingerprint, like
+  ghosts, which now have a file per layout. Old entries are kept, and copied
+  over only where they are certainly of the current layout.
+- **Snagging on joins.** Overlaps were resolved in file order, so the block ahead
+  could push the ball back before the floor it was on lifted it. Now the
+  largest overlap goes first. It also stops balls being pinned under wall
+  joins while swimming up, geyser launches dying on them, and landings being
+  shoved sideways. Every scripted route plays out exactly as before.
+  - Slams just over a slab's edge used to get through by luck of the same bug.
+    That's now a rule (`SLAM_EDGE_FORGIVENESS`).
+- **Whole-number zoom** (`View`): the same view of the level at every window size.
+  4K used to show a whole level at once, pearl included, with a tiny HUD.
+  1280x720 is unchanged, pixel for pixel.
+- `PanelTest` drives the real panel with keys and the mouse, headless.
+
+### Cycle 12: fairer deaths, tips, pads, speed and an editor
+- **Urchins respawn you like everything else.** The "YOU DIED" screen and its
+  Retry button are gone: every death costs 1 s and needs no button.
+  - **R** on the victory screen now restarts the level it names, not the next one.
+- **One jump per press.** Holding jump no longer bounces for ever. It still swims,
+  climbs and gives the full height.
+- **Tips.** `hint` boxes in the level files teach each ability where it's first
+  needed, naming the player's own key or button. They aren't part of the layout.
+- **Gamepad rebinding**, two buttons an action, on the same tab as the keys and
+  by the same rules (`Bindings`).
+- **Game speed**, 50-100%. The level takes the same steps, only fewer a second.
+  Slowed runs finish levels and find pearls, but set no times or ghosts.
+- **Level editor** (F2 in debug mode). It changes the file a number at a time, so
+  comments and layout survive; it won't save or play a level the game would
+  refuse; and playing unsaved changes records nothing.
+- Fixed: F11 mid-level paused the game, because the window loses the focus for a
+  moment as it changes. It now holds still until the focus is back.
+- Fixed: the frame clock's test could fail on a busy machine.
+
+### Cycle 13: a quieter screen
+- In play there is only the clock, top left. The form and ability keys, the
+  movement keys, and the par, best, ghost, speed, deaths and pearl under the
+  clock are gone; the pause menu still has the time, best, par and deaths.
+- The level select's Settings button is a gear in the top right corner, and
+  neither it nor the pause menu lists its keys any more.
+- The "Control hints" setting is now "Tips", the only hints left.
 
 ## Next up
 
 - Play levels 1-5 by hand and retune the pars: they come from the scripted routes.
-
 - Try the gamepad on real hardware (Xbox and PlayStation, Linux and Windows)
-  with `--padcheck`, then a level
+  with `--padcheck`, then a level, then rebinding from the pad alone
+- Level editor: selecting several things at once, and making new levels in it
 - macOS gamepads (would need IOKit through `java.lang.foreign`)

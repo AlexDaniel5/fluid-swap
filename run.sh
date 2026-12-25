@@ -2,9 +2,9 @@
 # Build and run Fluid Swap.
 #   ./run.sh             -> compile + launch the game (level-select menu)
 #   ./run.sh lvl1        -> compile + launch straight into level 1 (lvl2, lvl3, ...)
-#   ./run.sh --debug     -> as above, with hitboxes drawn
+#   ./run.sh --debug     -> as above, with hitboxes drawn (F2 opens the level editor)
 #   ./run.sh --padcheck  -> no window: print what a plugged-in gamepad reads
-#   ./run.sh test        -> compile + run the headless collision, audio, controls, route and feature tests
+#   ./run.sh test        -> compile + run the headless tests (collision, audio, controls, route, feature, panel, editor)
 #   ./run.sh jar         -> build dist/FluidSwap.jar: one file with the game, its levels
 #                           and sounds, playable with a double-click on any Java 17+
 set -e
@@ -41,6 +41,8 @@ if [ "$1" = "test" ]; then
   java "${JAVA_FLAGS[@]}" -cp out fluidswap.ControlsTest
   java "${JAVA_FLAGS[@]}" -cp out fluidswap.RouteTest
   java "${JAVA_FLAGS[@]}" -cp out fluidswap.FeatureTest
+  java "${JAVA_FLAGS[@]}" -cp out fluidswap.PanelTest
+  java "${JAVA_FLAGS[@]}" -cp out fluidswap.EditorTest
 else
   java "${JAVA_FLAGS[@]}" -cp out fluidswap.Main "$@"
 fi

@@ -13,7 +13,7 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
 /**
- * A settings page of rows, each an on/off switch or a volume bar with its
+ * A settings page of rows, each an on/off switch or a bar with its
  * name and a line saying what it does. ←/→ turn a bar down and up, or a
  * switch off and on; Enter flips a switch; the mouse can click or drag.
  */
@@ -29,11 +29,15 @@ final class OptionsPage implements SettingsPage {
     record Switch(String label, String note, String keys, BooleanSupplier get, Consumer<Boolean> set)
             implements Row {}
 
-    /** A volume bar; {@code live} is false while it has no effect (the sound is off). */
-    record Bar(String label, String note, String keys, BooleanSupplier live, IntSupplier get, IntConsumer set)
+    /**
+     * A bar from {@code min} tenths to all ten; {@code live} is false while it
+     * has no effect (a volume, with the sound off).
+     */
+    record Bar(String label, String note, String keys, BooleanSupplier live, int min, IntSupplier get, IntConsumer set)
             implements Row {}
 
     private static final int STEPS = AudioManager.VOLUME_STEPS;
+    /** A row's height, unless there are too many for the page. */
     private static final int ROW_H = 100;
 
     private final String title;
@@ -93,7 +97,7 @@ final class OptionsPage implements SettingsPage {
     }
 
     private static void setBar(Bar b, int step) {
-        int to = Math.max(0, Math.min(STEPS, step));
+        int to = Math.max(b.min(), Math.min(STEPS, step));
         if (to != b.get().getAsInt() || !b.live().getAsBoolean()) b.set().accept(to);
     }
 
@@ -133,15 +137,16 @@ final class OptionsPage implements SettingsPage {
     @Override public void drag(Point p) {
         if (dragging >= 0 && rows.get(dragging) instanceof Bar b) {
             int step = Ui.barStep(controls[dragging], STEPS, p);
-            if (step != b.get().getAsInt()) setBar(b, step);
+            if (Math.max(b.min(), step) != b.get().getAsInt()) setBar(b, step);
         }
     }
 
     @Override public void paint(Graphics2D g, Rectangle area, boolean focused, boolean pad) {
+        int rowH = Math.min(ROW_H, area.height / rows.size());
         for (int i = 0; i < rows.size(); i++) {
             Row row = rows.get(i);
             Rectangle b = bounds[i];
-            b.setBounds(area.x, area.y + i * ROW_H, area.width, ROW_H);
+            b.setBounds(area.x, area.y + i * rowH, area.width, rowH);
             if (focused && i == sel) Ui.rowHighlight(g, b);
             else if (i > 0 && !(focused && i - 1 == sel)) Ui.rule(g, b.x, b.y, b.width);
 

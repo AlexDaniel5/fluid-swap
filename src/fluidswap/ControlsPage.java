@@ -18,10 +18,10 @@ import java.util.List;
 
 /**
  * The settings screen's Controls tab: a row per gameplay action with its
- * {@link Keymap#SLOTS} keys and, for reference, the gamepad's buttons.
- * Choose a slot (click it, or arrows and Enter) and press the new key;
- * Backspace or Delete empties a slot, Esc cancels. Every change is saved
- * straight away.
+ * {@link Keymap#SLOTS} keys and its {@link Padmap#SLOTS} gamepad buttons.
+ * Choose a slot (click it, or arrows and Enter) and press the new key or
+ * button; Backspace or Delete empties a slot, Esc cancels. Every change is
+ * saved straight away.
  */
 final class ControlsPage implements SettingsPage {
 
@@ -33,24 +33,29 @@ final class ControlsPage implements SettingsPage {
     /** The keys that can't be changed. */
     private static final List<Ui.Hint> FIXED = List.of(
             new Ui.Hint("Esc", "Start", "Pause"),
-            new Ui.Hint("R", "", "Retry"),
+            new Ui.Hint("R", "", "Restart"),
             new Ui.Hint("M", "", "Mute"),
             new Ui.Hint("F11", "", "Fullscreen"));
 
+    /** The slots across: the keys, then the buttons. */
+    private static final int COLS = Keymap.SLOTS + Padmap.SLOTS;
+
     private final Keymap keymap;
+    private final Padmap padmap;
     private final Settings settings;
     private final AudioManager audio;
 
-    private final Rectangle[][] slots = new Rectangle[ROWS][Keymap.SLOTS];
+    private final Rectangle[][] slots = new Rectangle[ROWS][COLS];
     private final Rectangle reset = new Rectangle();
 
     private int row, col;        // the selected slot (keyboard and mouse share it)
-    private boolean capturing;   // waiting for the new key for the selected slot
+    private boolean capturing;   // waiting for the new key or button for the selected slot
     private String message;      // the last refusal or confirmation, or null
     private boolean messageIsError;
 
-    ControlsPage(Keymap keymap, Settings settings, AudioManager audio) {
+    ControlsPage(Keymap keymap, Padmap padmap, Settings settings, AudioManager audio) {
         this.keymap = keymap;
+        this.padmap = padmap;
         this.settings = settings;
         this.audio = audio;
         for (Rectangle[] r : slots) {
@@ -73,22 +78,51 @@ final class ControlsPage implements SettingsPage {
         return capturing;
     }
 
+    @Override public boolean capturingButton() {
+        return capturing && onPad();
+    }
+
+    /** True when the selected column is one of the gamepad's. */
+    private boolean onPad() {
+        return col >= Keymap.SLOTS;
+    }
+
+    /** What the selected column binds, and which of its slots it is. */
+    private Bindings bindings() {
+        return onPad() ? padmap : keymap;
+    }
+
+    private int slot() {
+        return onPad() ? col - Keymap.SLOTS : col;
+    }
+
     @Override public void capture(int code) {
-        capturing = false;
         if (code == KeyEvent.VK_ESCAPE) {
+            capturing = false;
             message = null;
         } else if (code == KeyEvent.VK_BACK_SPACE || code == KeyEvent.VK_DELETE) {
+            capturing = false;
             clear();
+        } else if (!onPad()) {
+            bind(code);
+        } // (a key can't go in a button's slot: keep waiting for the button)
+    }
+
+    /** Start (which always pauses) gives up; any other button is the new one. */
+    @Override public void captureButton(int button) {
+        if (button == PadState.START) capture(KeyEvent.VK_ESCAPE); else bind(button);
+    }
+
+    private void bind(int code) {
+        capturing = false;
+        Action a = ACTIONS[row];
+        String why = bindings().bind(a, slot(), code);
+        if (why == null) {
+            settings.saveFrom(bindings());
+            audio.play(Sfx.UI_TOGGLE);
+            say(a.label + ": " + bindings().names(a, ", "), false);
         } else {
-            Action a = ACTIONS[row];
-            String why = keymap.bind(a, col, code);
-            if (why == null) {
-                settings.saveFrom(keymap);
-                audio.play(Sfx.UI_TOGGLE);
-                say(a.label + ": " + keymap.names(a, ", "), false);
-            } else {
-                say(why, true);
-            }
+            say(why, true);
         }
     }
 
@@ -96,30 +130,36 @@ final class ControlsPage implements SettingsPage {
         int next = row + dRow;
         if (next < 0 || next > RESET_ROW) return false;
         row = next;
-        if (row < ROWS) col = Math.floorMod(col + dCol, Keymap.SLOTS);
+        if (row < ROWS) col = Math.floorMod(col + dCol, COLS);
         audio.play(Sfx.UI_HOVER);
         return true;
     }
 
-    /** Start listening for the selected slot's new key, or reset them all. */
+    /** Start listening for the selected slot's new key or button, or reset them all. */
     @Override public void activate() {
         audio.play(Sfx.UI_SELECT);
         if (row < ROWS) {
+            if (bindings().fixed(ACTIONS[row], slot())) {
+                say("The stick always moves", true);
+                return;
+            }
             capturing = true;
             message = null;
             return;
         }
         keymap.reset();
+        padmap.reset();
         settings.saveFrom(keymap);
-        say("Back to the default keys", false);
+        settings.saveFrom(padmap);
+        say("Back to the default controls", false);
     }
 
     /** Empty the selected slot. */
     @Override public void clear() {
         if (row >= ROWS) return;
-        String why = keymap.clear(ACTIONS[row], col);
+        String why = bindings().clear(ACTIONS[row], slot());
         if (why == null) {
-            settings.saveFrom(keymap);
+            settings.saveFrom(bindings());
             audio.play(Sfx.UI_TOGGLE);
             message = null;
         } else {
@@ -157,7 +197,7 @@ final class ControlsPage implements SettingsPage {
 
     private int[] at(Point p) {
         for (int r = 0; r < ROWS; r++) {
-            for (int s = 0; s < Keymap.SLOTS; s++) {
+            for (int s = 0; s < COLS; s++) {
                 if (slots[r][s].contains(p)) return new int[] {r, s};
             }
         }
@@ -165,8 +205,8 @@ final class ControlsPage implements SettingsPage {
     }
 
     @Override public void paint(Graphics2D g, Rectangle area, boolean focused, boolean pad) {
-        int slotW = 116, slotH = 34, pitch = 40, labelW = 244;
-        int keysX = area.x + labelW, padX = keysX + Keymap.SLOTS * (slotW + 8) + 20;
+        int keyW = 108, padW = 104, slotH = 34, pitch = 40, labelW = 204;
+        int keysX = area.x + labelW, padX = keysX + Keymap.SLOTS * (keyW + 8) + 32;
         Ui.text(g, "ACTION", area.x + 12, area.y + 8, Ui.SMALL, GOLD_DARK);
         Ui.text(g, "KEYBOARD", keysX, area.y + 8, Ui.SMALL, GOLD_DARK);
         Ui.text(g, "GAMEPAD", padX, area.y + 8, Ui.SMALL, GOLD_DARK);
@@ -179,24 +219,25 @@ final class ControlsPage implements SettingsPage {
                 Ui.rowHighlight(g, new Rectangle(area.x, y, area.width, pitch));
             }
             Ui.text(g, a.label, area.x + 12, cy, Ui.BODY, INK);
-            for (int s = 0; s < Keymap.SLOTS; s++) {
+            for (int s = 0; s < COLS; s++) {
+                boolean key = s < Keymap.SLOTS;
+                Bindings on = key ? keymap : padmap;
+                int slot = key ? s : s - Keymap.SLOTS, w = key ? keyW : padW;
                 Rectangle b = slots[r][s];
-                b.setBounds(keysX + s * (slotW + 8), cy - slotH / 2, slotW, slotH);
+                b.setBounds((key ? keysX : padX) + slot * (w + 8), cy - slotH / 2, w, slotH);
                 boolean sel = focused && r == row && s == col;
-                boolean empty = keymap.key(a, s) == Keymap.NONE;
-                String label = sel && capturing ? "Press..." : empty ? "-" : fit(Keymap.keyName(keymap.key(a, s)), slotW - 12);
-                Color face = sel ? GOLD : empty ? MARBLE : MARBLE_HI;
-                Ui.keycap(g, label, b, face, empty && !sel ? MARBLE_SHADE : INK);
+                boolean empty = on.key(a, slot) == Bindings.NONE, quiet = empty || on.fixed(a, slot);
+                String label = sel && capturing ? "Press..." : empty ? "-" : fit(on.nameOf(on.key(a, slot)), w - 12);
+                Color face = sel ? GOLD : quiet ? MARBLE : MARBLE_HI;
+                Ui.keycap(g, label, b, face, empty && !sel ? MARBLE_SHADE : quiet && !sel ? HUD_INK : INK);
             }
-            int px = padX;
-            for (String button : PadControls.buttonNames(a)) px += Ui.keycap(g, button, px, cy) + 6;
         }
 
         int by = top + ROWS * pitch + 12;
         reset.setBounds(area.x, by, 244, 40);
         Ui.button(g, "Reset to defaults", reset, focused && row == RESET_ROW);
         if (capturing) {
-            Ui.text(g, "Press a key for: " + ACTIONS[row].label, area.x + 268, by + 20, Ui.BODY, INK);
+            Ui.text(g, "Press a " + (onPad() ? "gamepad button" : "key") + " for: " + ACTIONS[row].label, area.x + 268, by + 20, Ui.BODY, INK);
         } else if (message != null) {
             Ui.text(g, message, area.x + 268, by + 20, Ui.BODY, messageIsError ? Ui.ERROR : GOLD_DARK);
         }
@@ -214,10 +255,10 @@ final class ControlsPage implements SettingsPage {
 
     @Override public List<Ui.Hint> hints() {
         if (capturing) {
-            return List.of(new Ui.Hint("Backspace", "", "Clear"), new Ui.Hint("Esc", "B", "Cancel"));
+            return List.of(new Ui.Hint("Backspace", "", "Clear"), new Ui.Hint("Esc", onPad() ? "Start" : "B", "Cancel"));
         }
         return row == RESET_ROW
                 ? List.of(new Ui.Hint("Enter", "A", "Reset"))
-                : List.of(new Ui.Hint("Enter", "A", "Change key"), new Ui.Hint("Backspace", "", "Clear"));
+                : List.of(new Ui.Hint("Enter", "A", "Change"), new Ui.Hint("Backspace", "X", "Clear"));
     }
 }

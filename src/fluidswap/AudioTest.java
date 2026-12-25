@@ -39,8 +39,7 @@ public final class AudioTest {
         testMissingFilesAreGraceful();
         testJumpAndLandingPlayOnce();
         testStandingStillIsQuiet();
-        testUrchinDeathTollsOnce();
-        testRetryStopsTollAndRespawns();
+        testUrchinDeathThenRespawn();
         testPitDeathThenRespawn();
         testLevelCompletePlaysOnce();
         testWrongLiquidDeaths();
@@ -202,7 +201,7 @@ public final class AudioTest {
     private static void testStopAllSilences() {
         AudioManager a = offline();
         a.play(Sfx.ALL_COMPLETE);
-        a.play(Sfx.DIED_TOLL);
+        a.play(Sfx.LEVEL_COMPLETE);
         a.loop(Sfx.WATERFALL_LOOP, true);
         render(a, 0.1);
         a.stopAll(50);
@@ -337,37 +336,16 @@ public final class AudioTest {
         return w;
     }
 
-    private static void testUrchinDeathTollsOnce() {
+    private static void testUrchinDeathThenRespawn() {
         Rig r = new Rig(urchinWorld());
         r.step(1);
         r.w.input().move(1);
         for (int i = 0; i < 600 && !r.w.isDead(); i++) r.step(1 / 60.0);
         r.w.input().move(0);
         check("urchin death plays its sting", r.n(Sfx.DEATH_URCHIN) == 1);
-        check("no toll before the title appears", r.n(Sfx.DIED_TOLL) == 0);
-        r.step(4); // sit on the YOU DIED screen
-        check("the toll rings once on the YOU DIED screen", r.n(Sfx.DIED_TOLL) == 1);
-        check("the sting doesn't repeat while dead", r.n(Sfx.DEATH_URCHIN) == 1);
-    }
-
-    private static void testRetryStopsTollAndRespawns() {
-        Rig r = new Rig(urchinWorld());
-        r.step(1);
-        r.w.input().move(1);
-        for (int i = 0; i < 600 && !r.w.isDead(); i++) r.step(1 / 60.0);
-        r.w.input().move(0);
-        r.step(1.0);
-        render(r.a, 1.0); // toll ringing
-        // What GamePanel does on Retry.
-        r.w.retry();
-        r.ga.retried(r.w);
-        r.tick();
-        check("retry plays the respawn shimmer once", r.n(Sfx.RESPAWN) == 1);
-        render(r.a, 0.5);
-        check("retry fades the toll out (only the shimmer left)",
-                r.a.voiceCount() <= 1);
-        r.step(2);
-        check("nothing replays after the retry", r.n(Sfx.RESPAWN) == 1 && r.n(Sfx.DIED_TOLL) == 1);
+        r.step(4);
+        check("the sting plays once", r.n(Sfx.DEATH_URCHIN) == 1);
+        check("and the respawn shimmer after it, once", r.n(Sfx.RESPAWN) == 1);
     }
 
     private static void testPitDeathThenRespawn() {
@@ -381,7 +359,7 @@ public final class AudioTest {
         r.step(3);
         check("falling into the pit plays the void fall once", r.n(Sfx.DEATH_PIT) == 1);
         check("auto-respawn plays the shimmer once", r.n(Sfx.RESPAWN) == 1);
-        check("no urchin toll for a fall", r.n(Sfx.DIED_TOLL) == 0);
+        check("no urchin sting for a fall", r.n(Sfx.DEATH_URCHIN) == 0);
     }
 
     private static void testLevelCompletePlaysOnce() {

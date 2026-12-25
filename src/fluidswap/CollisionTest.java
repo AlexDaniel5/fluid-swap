@@ -1,5 +1,7 @@
 package fluidswap;
 
+import java.util.List;
+
 /**
  * Headless tests. No external test framework needed — run with:
  *   java -cp out fluidswap.CollisionTest
@@ -33,7 +35,7 @@ public final class CollisionTest {
         testFinishNotTriggeredWhenAway();
         testHazardKillsAndRespawns();
         testNoDeathOnSafeGround();
-        testUrchinKillsAndWaitsForRetry();
+        testUrchinKillsAndRespawns();
         testUrchinSparesNearbyPlayer();
         testSpawnPlatformIsSafe();
         testOneWayPlatformLandsFromAbove();
@@ -45,6 +47,12 @@ public final class CollisionTest {
         testNoTunnelingOnLongFrame();
         testWaterfallTakesPriorityOverWater();
         testWalkAcrossAdjacentBlocks();
+        testFloorJoinsNeverSnag();
+        testWallJoinsNeverCatch();
+        testCeilingJoinsNeverSnag();
+        testPlatformToBlockJoinNeverSnags();
+        testLevelFloorJoinsNeverSnag();
+        testLevelWallJoinsNeverCatch();
         testRealLevelValidates();
         testValidatorCatchesBadLayout();
         testDashIsStraightFixedBurst();
@@ -62,6 +70,7 @@ public final class CollisionTest {
         testSlamSmashesCrackedBlock();
         testCrackedBlockHoldsWithoutSlam();
         testSlamOnMixedFloorBounces();
+        testSlamJustOverASlabsEdgeStillSmashes();
         testSmashedBlockMendedOnRespawn();
         testEveryLevelValidates();
         testCurrentCarriesSwimmer();
@@ -510,7 +519,7 @@ public final class CollisionTest {
         check("goal not triggered when the player is nowhere near it", !w.isFinished());
     }
 
-    private static void testUrchinKillsAndWaitsForRetry() {
+    private static void testUrchinKillsAndRespawns() {
         double dt = 1.0 / 240.0;
         Player p = new Player(500, 100, 20);
         World w = new World(p);
@@ -522,15 +531,13 @@ public final class CollisionTest {
 
         w.input().move(1);
         for (int i = 0; i < 480 && !w.isDead(); i++) step(w, dt); // walk into it
-        check("walking into the urchin kills", w.isDead() && w.killedByEnemy());
+        check("walking into the urchin kills", w.isDead() && w.deathCause() == World.DeathCause.URCHIN);
 
         w.input().move(0);
-        for (int i = 0; i < (int) (5 / dt); i++) step(w, dt);
-        check("urchin death does not auto-respawn", w.isDead() && w.killedByEnemy());
-
-        w.retry();
-        check("retry revives at spawn", !w.isDead() && !w.killedByEnemy()
-                && p.x() == w.spawnX() && p.y() == w.spawnY());
+        for (int i = 0; i < (int) (World.DEATH_DURATION / dt) - 5; i++) step(w, dt);
+        check("still dead during the death sequence", w.isDead());
+        for (int i = 0; i < 10; i++) step(w, dt);
+        check("then respawns by itself at the spawn", !w.isDead() && p.x() == w.spawnX());
     }
 
     private static void testUrchinSparesNearbyPlayer() {
@@ -718,6 +725,181 @@ public final class CollisionTest {
         simulate(w, 1.0);
         check("walked across the block seam (x=" + round(p.x()) + ")", p.x() > 250);
         check("stayed grounded across the seam", p.onGround());
+    }
+
+    // --- where blocks meet -------------------------------------------------
+    //
+    // Which block is listed first must not matter, and nor must where in its
+    // stride the player reaches the join, so these try both orders and many
+    // starting points. (Before contacts were resolved largest first, walking
+    // left over a join stopped dead about one time in five.)
+
+    private static final double TICK = 1 / 60.0;
+    private static final int STARTS = 120;
+
+    /** A world of two solid blocks, added in either order. */
+    private static World twoBlocks(Player p, Block a, Block b, boolean aFirst) {
+        World w = new World(p);
+        w.addBlock(aFirst ? a : b);
+        w.addBlock(aFirst ? b : a);
+        return w;
+    }
+
+    private static Block solid(double x, double y, double w, double h) {
+        return new Block(x, y, w, h, Block.Type.SOLID);
+    }
+
+    private static void testFloorJoinsNeverSnag() {
+        for (int dir : new int[] {-1, 1}) {
+            int snags = 0, airborne = 0;
+            for (int i = 0; i < 2 * STARTS; i++) {
+                Player p = new Player(500 - dir * (120 + i * 0.237), 480, 20);
+                World w = twoBlocks(p, solid(0, 500, 500, 40), solid(500, 500, 500, 40), i % 2 == 0);
+                w.input().move(dir);
+                for (int k = 0; k < 40; k++) step(w, TICK); // up to full speed
+                for (int k = 0; k < 90; k++) {
+                    step(w, TICK);
+                    if (Math.abs(p.vx()) < World.LAND_SPEED) snags++;
+                    if (!p.onGround()) airborne++;
+                }
+            }
+            check("walking " + (dir < 0 ? "left" : "right") + " over a join keeps full speed and stays grounded ("
+                    + snags + " snags)", snags == 0 && airborne == 0);
+        }
+    }
+
+    /** Two blocks stacked into a wall: the join is neither a ledge to land on nor a lip to stop at. */
+    private static void testWallJoinsNeverCatch() {
+        int landings = 0, stops = 0, stuck = 0;
+        for (int i = 0; i < 2 * STARTS; i++) {
+            for (int dir : new int[] {-1, 1}) {
+                Block upper = solid(500, 0, 40, 400), lower = solid(500, 400, 40, 600);
+                double x = dir > 0 ? 480 : 560; // against the wall, pushing into it
+                World fall = twoBlocks(new Player(x, 100 + i * 0.237, 20), upper, lower, i % 2 == 0);
+                fall.input().move(dir);
+                double vy = 0;
+                for (int k = 0; k < 40; k++) {
+                    step(fall, TICK);
+                    if (fall.player.onGround()) landings++;
+                    if (fall.player.vy() < vy) stops++;
+                    vy = fall.player.vy();
+                }
+                World swim = twoBlocks(new Player(x, 700 + i * 0.237, 20), upper, lower, i % 2 == 0);
+                swim.addWater(new Water(300, 0, 500, 1000));
+                swim.input().move(dir);
+                swim.input().holdUp(true);
+                for (int k = 0; k < 90; k++) step(swim, TICK);
+                if (swim.player.y() > 250) stuck++;
+            }
+        }
+        check("falling down a wall while pushing into it never lands on a join (" + landings + ")", landings == 0);
+        check("... or slows at one (" + stops + ")", stops == 0);
+        check("swimming up a wall while pushing into it never sticks at a join (" + stuck + ")", stuck == 0);
+    }
+
+    private static void testCeilingJoinsNeverSnag() {
+        int snags = 0;
+        for (int i = 0; i < 2 * STARTS; i++) {
+            for (int dir : new int[] {-1, 1}) {
+                Player p = new Player(500 - dir * (90 + i * 0.237), 561, 20);
+                World w = twoBlocks(p, solid(0, 500, 500, 40), solid(500, 500, 500, 40), i % 2 == 0);
+                w.input().move(dir);
+                for (int k = 0; k < 60; k++) {
+                    p.setVy(-300); // pressed up against it
+                    step(w, TICK);
+                    if (k > 20 && p.vx() == 0) snags++;
+                }
+            }
+        }
+        check("sliding along a ceiling never snags at a join (" + snags + ")", snags == 0);
+    }
+
+    private static void testPlatformToBlockJoinNeverSnags() {
+        int snags = 0;
+        for (int i = 0; i < STARTS; i++) {
+            Player p = new Player(380 + i * 0.237, 480, 20);
+            World w = new World(p);
+            w.addPlatform(new Platform(0, 500, 500));
+            w.addBlock(solid(500, 500, 500, 40));
+            w.input().move(1);
+            for (int k = 0; k < 120; k++) {
+                step(w, TICK);
+                if (k > 20 && p.vx() == 0) snags++;
+            }
+        }
+        check("walking off a one-way platform onto a level block never snags (" + snags + ")", snags == 0);
+    }
+
+    /**
+     * Every place in the real levels where two blocks' tops meet, walked over
+     * both ways (levels 3 and 5 have the ones that used to snag).
+     */
+    private static void testLevelFloorJoinsNeverSnag() {
+        for (int n = 0; n < Level.COUNT; n++) {
+            int joins = 0, walks = 0;
+            java.util.Set<String> snagged = new java.util.TreeSet<>();
+            List<Block> blocks = Level.build(n).blocks();
+            for (Block a : blocks) {
+                for (Block b : blocks) {
+                    if (a.right() != b.left() || a.top() != b.top()) continue;
+                    joins++;
+                    for (int i = 0; i < 60; i++) {
+                        for (int dir : new int[] {-1, 1}) {
+                            Boolean ok = walkOver(n, a.right(), a.top(), dir, 45 + i * 0.237);
+                            if (ok == null) continue; // something else is in the way there
+                            walks++;
+                            if (!ok) snagged.add("x=" + (int) a.right() + (dir < 0 ? " leftward" : " rightward"));
+                        }
+                    }
+                }
+            }
+            if (joins > 0) {
+                check("level " + (n + 1) + ": no snags at its " + joins + " floor joins (" + walks + " walks) " + snagged,
+                        walks > 0 && snagged.isEmpty());
+            }
+        }
+    }
+
+    /** Walk over a join in level {@code n}: true if never stopped, or null if the way there isn't clear floor. */
+    private static Boolean walkOver(int n, double joinX, double top, int dir, double runUp) {
+        World w = Level.build(n);
+        Player p = w.player;
+        p.setX(joinX - dir * runUp);
+        p.setY(top - p.radius());
+        for (Block b : w.blocks()) {
+            if (b.overlaps(Math.min(p.left(), joinX - 30), p.top(), Math.max(p.right(), joinX + 30), p.bottom())) return null;
+        }
+        w.input().move(dir);
+        for (int k = 0; k < 90 && (p.x() - joinX) * dir < 25; k++) {
+            step(w, TICK);
+            if (w.isDead() || k > 2 && !p.onGround()) return null;
+            if (k > 8 && p.vx() == 0) return false;
+        }
+        return true;
+    }
+
+    /** Two walls in the real levels where holding toward them used to stop you at a join. */
+    private static void testLevelWallJoinsNeverCatch() {
+        World l4 = Level.build(3);
+        l4.player.setX(3420);
+        l4.player.setY(1125);
+        boolean lava = l4.waters().stream().anyMatch(q -> q.kind == Water.Kind.LAVA && Collision.intersects(l4.player, q));
+        if (lava) l4.player.setForm(Player.Form.FIRE);
+        l4.input().move(-1);
+        l4.input().holdUp(true);
+        for (int i = 0; i < 30; i++) step(l4, TICK);
+        check("level 4: swimming up the wall at x=3400 gets past its join (y=" + round(l4.player.y()) + ")",
+                l4.player.y() < 1050);
+
+        World l7 = Level.build(6);
+        l7.player.setX(4640);
+        l7.player.setY(640);
+        l7.player.setVy(-800); // thrown up by the last geyser
+        l7.input().move(1);
+        l7.input().holdUp(true);
+        for (int i = 0; i < 6; i++) step(l7, TICK);
+        check("level 7: the last geyser's throw isn't lost against its wall's join (vy=" + round(l7.player.vy()) + ")",
+                l7.player.vy() < -500);
     }
 
     private static void testRealLevelValidates() {
@@ -970,6 +1152,52 @@ public final class CollisionTest {
         for (int i = 0; i < 2000 && count(w, WorldEvent.SlamBounced.class) == 0; i++) step(w, 1.0 / 240.0);
         check("slam straddling solid + cracked bounces and breaks nothing",
                 count(w, WorldEvent.SlamBounced.class) == 1 && blocksBroken(w) == 0 && w.blocks().size() == 2);
+    }
+
+    /**
+     * A slam a few px over the solid floor beside a slab slides off it and
+     * smashes the slab, from either side, in either order and from any
+     * height; well over it, the floor holds.
+     */
+    private static void testSlamJustOverASlabsEdgeStillSmashes() {
+        int smashedJustOver = 0, smashedWellOver = 0, tries = 0;
+        boolean cleared = true;
+        for (double height = 40; height < 100; height += 1.7) {
+            for (int side : new int[] {-1, 1}) {
+                for (boolean slabFirst : new boolean[] {true, false}) {
+                    for (double over : new double[] {World.SLAM_EDGE_FORGIVENESS - 1, World.SLAM_EDGE_FORGIVENESS + 2}) {
+                        Block slab = new Block(400, 500, 100, 40, Block.Type.CRACKED);
+                        Block floor = side < 0 ? solid(0, 500, 400, 40) : solid(500, 500, 400, 40);
+                        double x = side < 0 ? 420 - over : 480 + over;
+                        World w = twoBlocks(new Player(x, 480 - height, 20), slab, floor, slabFirst);
+                        w.input().pressSlam();
+                        for (int k = 0; k < 40 && count(w, WorldEvent.SlamBounced.class) == 0
+                                && w.blocks().contains(slab); k++) step(w, TICK);
+                        boolean smashed = !w.blocks().contains(slab);
+                        if (over > World.SLAM_EDGE_FORGIVENESS) {
+                            if (smashed) smashedWellOver++;
+                        } else {
+                            tries++;
+                            if (smashed) smashedJustOver++;
+                            cleared &= !Collision.intersects(w.player, floor);
+                        }
+                    }
+                }
+            }
+        }
+        check("a slam just over a slab's edge always smashes it (" + smashedJustOver + " of " + tries + ")",
+                smashedJustOver == tries && cleared);
+        check("a slam well over the edge never does (" + smashedWellOver + ")", smashedWellOver == 0);
+
+        // Nowhere to slide to: a wall stands on the slab's far side.
+        World w = new World(new Player(395, 400, 20));
+        w.addBlock(solid(0, 500, 380, 40));
+        Block slab = new Block(380, 500, 100, 40, Block.Type.CRACKED);
+        w.addBlock(slab);
+        w.addBlock(solid(415, 0, 40, 500));
+        w.input().pressSlam();
+        simulate(w, 0.3);
+        check("... nor one with a wall in the way of the slide", w.blocks().contains(slab));
     }
 
     private static void testSmashedBlockMendedOnRespawn() {

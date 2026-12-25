@@ -67,3 +67,9 @@ water  3400 400 200 140
 block  3600 360 40 920 solid         # the tower's right wall
 block  3600 320 320 40 grass         # flag ledge x[3600..3920]
 finish 3720 220 160 110
+
+# Tips, shown while the player is in the box. They aren't part of the layout:
+# changing them leaves best times and ghosts alone.
+hint 160 200 340 300  {switch} Switch to fire before you touch lava, and back before water
+hint 980 200 400 440  Sink out of the bottom, and {switch} switch while you fall
+hint 1560 960 200 300  {switch} Switch in mid-air to match the next pool, then burst out of it

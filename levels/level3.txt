@@ -89,3 +89,10 @@ block     3640 940 20 60 solid
 # The flag, one last dash away.
 block  3880 1360 280 40 grass
 finish 3960 1260 160 110
+
+# Tips, shown while the player is in the box. They aren't part of the layout:
+# changing them leaves best times and ghosts alone.
+hint 160 200 640 300  {jump} Jump, then {dash} dash in mid-air
+hint 840 200 440 300  {jump} Jump, then {slam} slam to crash through cracked floors
+hint 1900 660 260 300  {jump} Jump, and {dash} dash through the window at the top
+hint 2510 660 190 300  Catching a waterfall refills your {dash} dash

@@ -29,7 +29,7 @@ medium the character is in:
 
 There are seven levels. Finishing one shows a **Next Level** button; after the
 last level it says **ALL LEVELS COMPLETE!** and **Play Again** returns to
-level 1. The HUD shows the current level's name.
+level 1. The level select and the pause menu show the level's name.
 
 **Level 1, "The Floating Pools"** (2800×1700), is one big loop through the
 air: up, across the top, and back down. It is bigger than the window, so a
@@ -207,8 +207,8 @@ breaks one fails the tests. It also withholds each level's key move:
 ./run.sh lvl1         # build + launch straight into level 1 (lvl2, lvl3, ... likewise)
 ./run.sh --debug      # menu, with every hitbox drawn
 ./run.sh lvl2 --debug # any combination of the above
-./run.sh test         # build + run the headless collision, audio, controls, route and feature tests
-./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file)
+./run.sh test         # build + run the headless tests (collision, audio, controls, routes, features, panel, editor)
+./debug.sh            # same as ./run.sh --debug (H toggles the overlay, F5 reloads the level file, F2 edits it)
 ./run.sh jar          # build dist/FluidSwap.jar, a single file to share and play
 ```
 
@@ -234,13 +234,15 @@ since a double-clicked JAR has no terminal.
 The **level-select menu** shows one numbered card per level, with the selected
 level's name, best time, par, medal and pearl below. Press a level's number
 key (1–9, or the keypad), pick it with the arrow keys and **Enter**, or click
-it. **Settings** is below the levels (press **↓** or **S**). The menu starts on
+it. The **gear** at the top right opens the settings (or press **S**, or **↑** from
+the first row; **C** goes straight to the controls). The menu starts on
 the first level you haven't finished. Levels are numbered 1–7 in the order of
 the sections below.
 
 Debug mode draws every hitbox as a green outline while you play: blocks,
 platforms, water, waterfalls, hazards, the finish, urchins and the player.
-**F5** reloads the current level from its file (see [Level files](#level-files)).
+**F5** reloads the current level from its file (see [Level files](#level-files)),
+and **F2** opens it in the [level editor](#level-editor).
 
 Or manually:
 
@@ -252,7 +254,9 @@ java -cp out fluidswap.CollisionTest       # tests
 java -cp out fluidswap.AudioTest           # audio tests (no sound device needed)
 java -cp out fluidswap.ControlsTest        # key rebinding and gamepad tests
 java -cp out fluidswap.RouteTest           # a scripted route through every level, and what each one needs
-java -cp out fluidswap.FeatureTest         # checkpoints, ghosts, enemies and the other newer systems
+java -cp out fluidswap.FeatureTest         # checkpoints, ghosts, records, enemies and the other newer systems
+java -cp out fluidswap.PanelTest           # the whole panel: records across restarts, game speed, and the view at every window size
+java -cp out fluidswap.EditorTest          # the level editor
 ```
 
 **Tests on GitHub.** `.github/workflows/test.yml` runs `./run.sh test` and
@@ -263,32 +267,36 @@ climb a waterfall up, **S / ↓** to climb a waterfall down, **F** to dash,
 **T** to ground slam, **E** to switch form, **Esc** (or **P**) to pause.
 Audio: **M** mute, **- / +** master volume, **[ / ]** effects volume (menu or
 in-game). **F11** toggles fullscreen (a borderless window covering the screen;
-the view adapts to any window size). These are the default gameplay keys; they
+see [Window sizes](#window-sizes)). These are the default gameplay keys; they
 can all be changed.
 
 **Jump height.** Holding jump gives the full jump (about 144 px). Letting go
 while you're still rising cuts the jump short (`JUMP_CUT_SPEED = 400`), so a
-tap is a hop of about 45 px. Only jumps off the ground are cut: surface
+tap is a hop of about 45 px. Each press jumps once: to jump again, press again
+(up to 0.1 s before landing will do). Only jumps off the ground are cut: surface
 bursts, geysers, slam bounces and wisp bounces always go their full height.
 
-**Rebinding keys.** Open **Settings**, then the **Controls** tab (**C** on the
-level select goes straight there). Each action has three key slots.
-Click a slot, or pick it with the arrow keys and Enter, then press the new
-key. Backspace or Delete empties a slot, and Esc cancels or goes back. A key
-does only one thing: if it is already used elsewhere, the two slots swap.
-The game refuses to leave an action with no key, and it keeps some keys for
-itself: Esc and P (pause), Enter and R (the end-screen buttons), and the
-audio keys M, - / + and [ / ]. Changes are saved straight away with the other
-settings, and **Reset to defaults** brings back the keys above. The tab also
-lists the gamepad's buttons and the fixed keys. The HUD always names your
-current keys (the first one for each action). (`Keymap` holds the bindings,
-`InputState` turns key events into `World.Input` calls through it, and
+**Rebinding.** Open **Settings**, then the **Controls** tab (**C** on the
+level select goes straight there). Each action has three slots for keys and two
+for gamepad buttons. Click a slot, or pick it with the arrow keys and Enter,
+then press the new key or button. Backspace or Delete empties a slot, and Esc
+cancels or goes back. From the pad, **A** picks a slot, **X** empties it and
+**Start** cancels. A key or button does only one thing: if it is already used
+elsewhere, the two slots swap. The game refuses to leave an action with
+nothing, and it keeps some keys for itself: Esc and P (pause), Enter and R
+(the victory screen's button, and restarting), and the audio keys M, - / +
+and [ / ]. On the pad, Start always pauses and the stick always moves.
+Changes are saved straight away with the other settings, and **Reset to
+defaults** brings back the keys and buttons listed here. The levels' tips
+always name your current ones (the first for each action). (`Bindings` has
+the rules, `Keymap` and `Padmap` the keys and buttons, `InputState` and
+`PadControls` turn presses into `World.Input` calls through them, and
 `ControlsPage` is the tab.)
 
 **Gamepad.** Plug one in at any time (a toast confirms it); a keyboard
 still works alongside it.
 
-| In a level | |
+| In a level, unless you change them | |
 |---|---|
 | D-pad or left stick | move (down climbs down a waterfall) |
 | **A** (cross) or D-pad up | jump / swim up / climb up |
@@ -302,7 +310,8 @@ In the menus the D-pad or stick moves the highlight, **A** chooses, and
 **B**, **Start** or **Back** goes back (or resumes). **LB** and **RB** change tab
 in the settings. While you use the pad, the on-screen hints name its buttons
 instead of the keys. Pulling the pad out
-mid-level pauses the game. The pad buttons can't be rebound.
+mid-level pauses the game. What the buttons do in a level can be changed (see
+**Rebinding**, above); in the menus they're fixed.
 
 Java has no gamepad API, and the game uses no libraries, so it reads pads
 itself (`Gamepad`, `PadControls`):
@@ -365,7 +374,6 @@ rebuild them; fixed seeds make the output identical each time.
 | Waterfall | a spray as you catch hold, and a quiet rush while you cling (fades out when you let go) |
 | Form switch | an ignition "fwoomp" (to fire) or a cool glassy fall and bubbles (to water) |
 | Death | a sinking glide into the void (pit), a prick and sour stab (urchin), steam (fireball in water), a boiling sizzle (water ball in lava) |
-| YOU DIED screen | a low bell toll as the title fades in (faded out on Retry) |
 | Respawn / level start | a soft upward shimmer |
 | Pearl picked up | a quick, high glassy sparkle |
 | Checkpoint lit | a soft breath of flame catching, then a warm two-note bell |
@@ -413,8 +421,8 @@ printf 'pcm.!default { type pulse }\nctl.!default { type pulse }\n' > ~/.asoundr
 
 ## Forms
 
-The character has two forms. **E** toggles between them, and the view shows
-the current one in the HUD.
+The character has two forms. **E** toggles between them, and the orb's
+look shows which it is.
 
 - **Water ball** (the default, and where every life starts). It swims in
   water. Lava kills it on contact.
@@ -426,7 +434,7 @@ size, movement, dash and slam are identical. A death uses the same respawn as
 every other hazard, and that respawn returns you to the water ball.
 Switching into the wrong liquid, even while already inside it, is fatal.
 When a switch right where you are would kill you, a dotted ring in the other
-form's colour pulses around the orb and the HUD's form key says `Unsafe!`
+form's colour pulses around the orb
 (`World.formSwitchUnsafe()`).
 
 ## Checkpoints
@@ -437,8 +445,7 @@ Levels 1, 2 and 5 have one, levels 3 and 4 two, levels 6 and 7 three. Walking or
 a fountain of gold motes and a `CHECKPOINT` toast. From then on:
 
 - **Every death respawns at its foot**, not at the level's spawn. That
-  includes the urchin's "YOU DIED" screen: **Retry** carries on from the last
-  lantern. Every life still starts as the water ball.
+  includes an urchin's sting: there is no button to press. Every life still starts as the water ball.
 - **A carried pearl is banked.** Bring a pearl to a lantern and it stays with
   you through later deaths (the toast says `CHECKPOINT - PEARL SAFE`). You
   still have to reach the flag with it.
@@ -450,7 +457,7 @@ banked pearl. The validator checks each checkpoint the way it checks the
 spawn: it must stand exactly on a block top, clear of terrain, hazards, pools
 and waterfalls.
 
-**Deaths.** The HUD counts deaths under the timer. The victory screen shows
+**Deaths.** The pause menu counts the run's deaths. The victory screen shows
 the count, or `Deathless!` in gold.
 
 ## Braziers & gates
@@ -535,7 +542,7 @@ pearl route from spawn to flag. It also checks that the key move is needed:
 The view and the saved data:
 - The pearl bobs and twinkles. Picking it up throws gold sparkles, plays a
   glassy chime (`pearl_get`) and shows "PEARL! CARRY IT TO THE FLAG".
-- The HUD's pearl line reads `Hidden`, `Carrying` or `Found`. The victory
+- While you carry it, it follows the orb. The victory
   screen's pearl line says **Found!** the first time.
 - Each level card on the menu shows a gold pearl once found (a dotted ring
   before), and the total (`n/7 pearls`) is under the title.
@@ -550,44 +557,64 @@ Every level is timed, for speedrunning. `World.levelTime` counts play time
 from the moment the level starts:
 - It stops when you land on the flag.
 - It keeps running through a death and respawn, so dying costs time. Every
-  death costs the same `DEATH_DURATION` (1 s): the "YOU DIED" screen after
-  an urchin waits for you, but the wait isn't timed.
-- **Restart level** (pause menu) resets it to zero. **Retry** (after an
-  urchin) doesn't: the run carries on from the last checkpoint.
+  death costs the same `DEATH_DURATION` (1 s), whatever the cause, and you
+  respawn by yourself.
+- **Restart level** (pause menu, or **R** on the victory screen) resets it to zero.
 - Pausing and the hit-stop freezes don't count, since the timer only
   advances when the world steps.
 
-The HUD shows the running time top-right, with the level's best under it.
+**Slowed runs.** The **Game speed** setting plays the levels at 50–90% speed. A
+run with any part of it slowed saves no best time, medal or ghost, since it
+isn't the same challenge, and the victory screen says so. It still counts as
+finishing the level (its card reads `Finished`, and the menu moves on to the
+next), and a pearl carried home is still found. Slowed down, the level takes exactly the same 1/60 s steps,
+only fewer of them a second, so jumps and dashes reach just as far.
+
+The running time is at the top left while you play, and nothing else is.
 The victory screen shows the run's time and either **New best!** (with the old
 time) or the best and how far behind it you were. The level-select menu shows
-each level's best on its card, and the pause menu shows the current time
-and best.
+each level's best on its card, and the pause menu shows the current time,
+the best, the par and the deaths.
 
-Best times are saved per level (in milliseconds, keyed by level number) in the
-same `Preferences` store as the audio settings, by `Settings.recordTime`. If
-the store isn't available, bests last until the game closes. They're keyed by
-level number, so after changing a level's layout its old best no longer
-compares like-for-like. To clear them all on Linux or macOS, delete
-`~/.java/.userPrefs/fluidswap` (this also resets the audio settings and
-found pearls).
+Best times are saved per level (in milliseconds) in the same `Preferences`
+store as the audio settings, by `Settings.recordTime`. If the store isn't
+available, bests last until the game closes. To clear them all on Linux or
+macOS, delete `~/.java/.userPrefs/fluidswap` (this also resets the audio
+settings and found pearls).
+
+**Changed levels.** A best time or a found pearl belongs to the layout it was
+set on. The saved key has the level's number and the layout's
+[fingerprint](#ghosts-splits--medals) (`best.lvl3.a05f8543`), so editing a
+level starts its records afresh, and putting the layout back brings the old
+ones back. Changing only its name, par, tips or comments keeps them. The level select
+says `This level has changed since you finished it` where that is why there's
+no best.
+
+Versions before this saved records by level number alone, with nothing to say
+which layout they were set on. Those entries are never changed or deleted. At
+each start `Settings.importOldRecords` copies over the ones that are certainly
+of the current layout: a time whose ghost carries its fingerprint, and
+everything on levels 6 and 7, which have never been rebuilt.
 
 ## Ghosts, splits & medals
 
 **Ghost.** Your fastest run of each level races you as a hollow,
 translucent orb in the form it was in, with a slowly turning ring of dots.
 It vanishes while that run was dead and fades out a moment after it reached
-the flag. The HUD shows its time under the clock. **Best-run ghost** in the
+the flag. **Best-run ghost** in the
 settings hides it.
 
 - `Ghost.Recorder` samples the player 30 times per second of **level time**,
-  not real time, so pauses, hit-stop and the untimed "YOU DIED" wait don't
-  skew it. Playback looks up the sample at the current run's level time.
+  not real time, so pauses and hit-stop don't skew it. Playback looks up the sample at the current run's level time.
 - A run becomes the level's ghost if it's the first finish or faster than
-  the ghost. It's saved in `~/.fluidswap/ghosts/levelN.ghost` (about 5 bytes
-  per sample, so ~10 KB for a minute), or under `-Dfluidswap.home=<folder>`.
+  the ghost. It's saved in `~/.fluidswap/ghosts/levelN-<fingerprint>.ghost`
+  (about 5 bytes per sample, so ~10 KB for a minute), or under
+  `-Dfluidswap.home=<folder>`. Older versions' `levelN.ghost` files are still
+  read, and left alone.
 - Each ghost carries a **fingerprint** of its level's layout: a CRC of the
-  level written out canonically, ignoring its name, par and comments. Edit
-  the layout and old ghosts are ignored instead of drifting through walls.
+  level written out canonically, ignoring its name, par, tips and comments. Edit
+  the layout and old ghosts are ignored instead of drifting through walls. It
+  is of the level as built, so smashed slabs and restarts don't affect it.
 
 **Splits.** The ghost remembers when it lit each checkpoint. Lighting one
 yourself shows how far ahead (`CHECKPOINT   -0.42`) or behind (`+1.05`)
@@ -596,8 +623,7 @@ you are. The victory screen gives the difference for the whole run.
 **Medals.** Each level file can give a `par` time. A best time at or under
 par earns **gold**, within 1.5× par **silver**, and any finish **bronze**.
 Medals show on the level cards (top-left, with the pearl top-right), the
-menu counts `n/7 gold`, and the HUD shows the par above your best. The clock
-turns from ink to grey once a run goes past par. The victory screen names
+menu counts `n/7 gold`, and the pause menu shows the par. The victory screen names
 the medal, with a `!` when it's better than the level had.
 
 | Level | Par |
@@ -621,18 +647,46 @@ three tabs. ↑/↓ pick a row, ←/→ change it, **Tab** goes to the next tab 
 - **Sound**: sound on/off, and the master, effects and music volumes.
 - **Game**:
   - **Fullscreen** (also **F11**; not remembered between runs).
+  - **Game speed**, 50–100%, for more time to react (see
+    [Slowed runs](#level-timer--best-times)).
   - **Screen shake** on big hits (off for motion sensitivity; the hit-stop
     freezes stay).
   - **Best-run ghost**.
-  - **Control hints**: the movement keys along the bottom of the screen.
-- **Controls**: the keys for each action, the gamepad's buttons and the fixed
-  keys.
+  - **Tips**: how to do things, at the bottom of the screen where a level first
+    needs them.
+- **Controls**: the keys and gamepad buttons for each action, and the fixed keys.
 
-**The HUD.** Top left is the orb's form, and a key each for dash, slam and
-switching form: gold when ready, grey when spent, and red with `Unsafe!` when
-switching here would kill you. Top right is the clock, with par, best, ghost,
-deaths and pearl below it. Debug mode adds what you're moving through and the
-speed it allows. In a window under 1040x680 the menus and HUD shrink to fit.
+**The HUD.** In play there is only the clock, top left, and now and then a tip
+at the bottom. Everything else about the run is on the pause menu. Debug mode
+adds what you're moving through and the speed it allows.
+
+## Window sizes
+
+Every window shows about the same amount of a level, so a bigger screen makes
+the game larger, not easier. The levels are designed for a view of 1280x720
+world px. `View.fit` picks the largest whole-number zoom that still shows
+(at least 95% of) that, and draws each art pixel as a square of exactly that
+many screen pixels, so nothing is stretched or blurred.
+
+| Window | Zoom | Shows (world px) | HUD and menus |
+|--------|------|------------------|---------------|
+| 1280x720 | x4 | 1280x720 | 1x |
+| 1366x768 | x4 | 1366x768 | 1x |
+| 1600x900 | x5 | 1280x720 | 1x |
+| 1920x1080 | x6 | 1280x720 | 1.5x |
+| 1920x1200 | x6 | 1280x800 | 1.5x |
+| 2560x1440 | x8 | 1280x720 | 2x |
+| 3440x1440 | x8 | 1720x720 | 2x |
+| 3840x2160 | x12 | 1280x720 | 3x |
+
+- A window that isn't an exact multiple shows a little more to fill the space,
+  up to 1728x960. That fills 21:9 and 4:3 screens, and is smaller than every
+  level, so the view never shows past a level's edge. Wider than that (32:9),
+  or upright, there are bars in the void's colour.
+- The menus and HUD grow by whole and half steps, which keeps their lettering
+  crisp. In a window under 1040x680 they shrink to fit.
+- On a desktop scaled up (Windows' 125% or 150%, a Retina screen) the game works
+  in the screen's own pixels, so it is as sharp as on any other.
 
 ## Game feel
 
@@ -676,8 +730,6 @@ hits a wall. Afterwards speed drops back to the current medium's top speed.
 
 The view draws the orb stretched along the dash, leaves fading void-dark
 afterimages behind it, and throws a puff of void smoke where the dash starts.
-The HUD shows whether the dash is `ready`, `spent` or `DASHING`.
-
 ## Ground slam
 
 Pressing **T** in mid-air (or underwater) slams the orb straight down. Any
@@ -700,8 +752,7 @@ drops below `SLAM_END_SPEED = 40` px/s.
 
 The view squashes the orb tall along the fall and leaves a vertical afterimage
 streak. Impact throws marble chips and void dust (or a gentle water churn) and
-sends a dotted shockwave out along the floor. The HUD shows `ready`, `spent`
-or `SLAMMING`.
+sends a dotted shockwave out along the floor.
 
 ## Currents
 
@@ -723,11 +774,11 @@ The folder is the first of: `-Dfluidswap.levels=<folder>` if given, `./levels`,
 a `levels` folder next to the compiled classes or the JAR, and finally the
 levels bundled inside the JAR.
 The game has as many levels as there are files numbered from 1 up, so
-dropping in `level6.txt` adds a sixth level to the menu. Each line is a keyword
+dropping in `level8.txt` adds an eighth level to the menu. Each line is a keyword
 followed by numbers (px, with y pointing down), and `#` starts a comment:
 
 ```
-name      The Floating Pools        # shown in the HUD
+name      The Floating Pools        # shown on the menus
 size      2800 1700                 # world width, height (the camera clamps to it)
 spawn     540 1080                  # the player's centre at the start of every life
 par       10                        # optional: the gold-medal time in seconds
@@ -745,7 +796,15 @@ checkpoint x y                      # a lantern; once lit, deaths respawn here (
 wisp      x y [x2 y2 period [phase]]  # a void wisp: hovering, or patrolling (round trip in s)
 brazier   x y id [lit]              # base centre on a block top; fire lights it, water douses it
 gate      x y w h id [unlit]        # solid until every brazier 'id' is lit (unlit: until none is)
+
+hint      x y w h  Jump, then {dash} dash   # a tip, shown while the player is in the box
 ```
+
+**Tips.** A `hint`'s text shows at the bottom of the screen while the player is
+in its box. A control in braces (`{left}`, `{right}`, `{jump}`, `{down}`, `{dash}`,
+`{slam}`, `{switch}`) becomes the key or gamepad button it's on. Levels 1–4 and 6
+use them where something new is first needed. They aren't part of the layout, so
+changing them leaves records alone.
 
 `name`, `size` and `spawn` appear once each, and `par` at most once. Everything else can appear any
 number of times, in any order. Plain text rather than JSON or a tile map:
@@ -764,11 +823,54 @@ A level file is read every time its level starts, and is checked on load:
 The game won't start a broken level. It stays on the menu, shows the
 first line of the error there and prints the whole report to the terminal.
 To iterate on a layout, run `./debug.sh lvl3`, edit `levels/level3.txt` and
-press **F5**. The level reloads straight away with the hitboxes drawn.
+press **F5**. The level reloads straight away with the hitboxes drawn. Or
+edit it in the game, below.
 
-`LevelFile.format()` writes a world back out in the same format, ready for
-an in-game editor to save with. The files come from the old Java builders: a
+`LevelFile.format()` writes a world back out in the same format (that is what a
+fingerprint is taken of). The files come from the old Java builders: a
 one-off check confirmed every one rebuilds the same level, object by object.
+
+## Level editor
+
+`./debug.sh lvl3`, then **F2**: the level stops, and you can change it with the
+mouse. (**F2** on the level select opens the level picked there.)
+
+| | |
+|---|---|
+| Click | select what's there (the smallest thing, if they overlap) |
+| Drag it, or an edge of it | move or resize, by 10 px (hold **Alt** for 1 px) |
+| Choose from the list, then drag in the level | add something, drawn to size |
+| Arrows (with **Shift**) | nudge the selection by 10 px (1 px), or move the view |
+| Drag anything else, or the right button, or the wheel | move the view (**Shift** + wheel: sideways) |
+| **-** / **+** | zoom out and in |
+| **Enter** | type over the selected line of the file; **Insert** types a new one |
+| **Tab** (with **Shift**) | select the next line (the one before), including the name, size and par |
+| **Delete**, **Ctrl+D** | delete, copy |
+| **Ctrl+Z**, **Ctrl+Y** | undo, redo |
+| **Ctrl+S** | save |
+| **F2** | play the level as it is now, from the start; **F2** again comes back |
+| **F5** | read the file again |
+| **H** | hitboxes on and off |
+| **Esc** | let go of the selection, then leave for the level select |
+
+- **It edits the file you'd edit by hand.** Everything in a level is a line of its
+  file, and a change rewrites only the numbers it has to, so comments,
+  spacing and order stay as they were. A comment that gives coordinates won't
+  follow what it describes, though.
+- **It only saves levels that work.** `LevelValidator`'s problems show in red as
+  you go, and have to be gone before the level is played or saved. A typed
+  line that can't be read is refused, with the reason.
+- **Unsaved changes** are kept for each level until you quit, and the game asks
+  before it loses them. If something else has changed the file since, the first
+  **Ctrl+S** warns you instead of saving over it.
+- **Playing unsaved changes** saves no time, pearl or ghost. Once saved, the
+  level is a new layout, with records of its own (see [Changed levels](#level-timer--best-times)).
+- The levels inside the JAR can't be edited. Put a `levels` folder beside it.
+- To add a level, copy a file to the next number (`level8.txt`) and start the game again.
+
+`LevelText` is the file's text and how one word of it is changed, `LevelEditor`
+the selection, edits, undo and saving, and `EditorScreen` the mouse, the keys
+and the drawing.
 
 ## World events
 
@@ -813,10 +915,11 @@ instead of reading counters.
 | `Hazard.java` | a non-solid lethal trigger region (the pit) |
 | `Pearl.java` | a level's hidden collectible (dropped on death unless banked, counts at the flag) |
 | `Ghost.java` | a recorded run (positions over level time, checkpoint splits): recording, playback, file format |
-| `GhostStore.java` | each level's best ghost, in memory and in `~/.fluidswap/ghosts` |
+| `GhostStore.java` | the best ghost of each level's layout, in memory and in `~/.fluidswap/ghosts` |
 | `Wisp.java` | a void wisp: patrols on the world clock; lethal, but a slam pops it for a bounce |
 | `Brazier.java` | an elemental switch: lit by the fireball, doused by the water ball |
 | `Gate.java` | a portcullis that is solid until its braziers open it |
+| `HintZone.java` | a box in a level where a tip shows, and the tip's text |
 | `Checkpoint.java` | a lantern that, once touched, becomes the respawn point and banks a carried pearl |
 | `Collision.java` | AABB-vs-AABB detection and resolution |
 | `World.java` | the level's contents and the physics step: dashes, slams, pickups, braziers and gates, wisps, checkpoints, completion + death/respawn state (no rendering — testable) |
@@ -831,24 +934,30 @@ instead of reading counters.
 | `Sigil.java` | the shape and colour a brazier shares with its gates |
 | `Gamepad.java` | reads the first gamepad: Linux joystick devices, or XInput on Windows |
 | `PadState.java` | a gamepad's buttons and stick at one moment |
-| `PadControls.java` | what the gamepad's buttons do in a level and in the menus |
+| `PadControls.java` | turns the gamepad into play (through the `Padmap`), menu keys, or a button to bind |
 | `PadCheck.java` | `--padcheck`: prints what a real gamepad reads, to check its buttons |
 | `NativeCall.java` | calls a C function through `java.lang.foreign` (Java 22+), by reflection so the game still builds for Java 17 |
-| `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys, swaps, saving |
+| `Bindings.java` | what the player has put on each action, and the rules for it: swaps, clearing, saving |
+| `Keymap.java` | which keys do what: up to three per action, the defaults, reserved keys |
+| `Padmap.java` | which gamepad buttons do what in a level: up to two per action |
 | `InputState.java` | the gameplay keys: held state and one-press-per-press latching, applied to `World.Input` through the `Keymap` |
 | `SettingsScreen.java` | the settings screen: its tabs, selection and Back button |
 | `SettingsPage.java` | what a tab of the settings screen has to do |
-| `OptionsPage.java` | a tab of switches and volume bars (Sound and Game) |
-| `ControlsPage.java` | the Controls tab, for rebinding keys |
-| `Ui.java` | the shared look of the menus and HUD: panels, buttons, keycaps, switches, bars, hint lines |
+| `OptionsPage.java` | a tab of switches and bars (Sound and Game) |
+| `ControlsPage.java` | the Controls tab, for rebinding keys and gamepad buttons |
+| `Ui.java` | the shared look of the menus and HUD: panels, buttons, keycaps, switches, bars, icons, hint lines |
+| `View.java` | how the game fits its window: the whole-number zoom, the part of the window it fills, the interface's scale |
 | `Camera.java` | follows the player, clamped to the world, plus screen shake |
 | `Particles.java` | the short-lived effects: splashes, smoke, afterimages, shockwaves, sparkles, the carried pearl |
 | `Renderer.java` | draws the world into the pixel canvas: backdrop, terrain, actors, particles; the debug hitboxes |
-| `Hud.java` | in-play text, timer, toasts, fades, and the victory and "YOU DIED" screens |
+| `Hud.java` | the clock, tips, toasts, fades, and the victory screen |
 | `Menu.java` | the level-select and pause menus |
+| `EditorScreen.java` | the level editor's screen: its mouse, keys and drawing |
+| `LevelEditor.java` | a level being edited: selection, edits, undo, saving |
+| `LevelText.java` | a level file's text, changed a word at a time |
 | `AudioControls.java` | changes and saves the volumes and mute; the audio hotkeys |
 | `PixelArt.java` | the palette, the art grid and pixel text: shared drawing helpers |
-| `Settings.java` | saves and restores the audio settings, key bindings, best times and found pearls between runs |
+| `Settings.java` | saves and restores the settings, the key and button bindings, and each layout's best time and found pearl between runs |
 | `CollisionTest.java` | headless assertions that the circle collides with terrain, and the rest of the physics |
 | `RouteTest.java` | a scripted route through every level (and every pearl), and checks that each level needs its mechanics |
 | `Sfx.java` | the list of sound effects and their mix settings |
@@ -856,8 +965,10 @@ instead of reading counters.
 | `Music.java` | the generated background music: three themes, crossfades |
 | `GameAudio.java` | turns world events into sounds, once per event |
 | `AudioTest.java` | headless audio tests: assets, mixer, every trigger over real level routes |
-| `ControlsTest.java` | headless key-rebinding tests: defaults, binding rules, saving, held keys; the settings screen and level select; and the gamepad |
-| `FeatureTest.java` | headless tests for the newer systems (checkpoints, ghosts, wisps, braziers and sigils, the frame clock), including over the real level routes |
+| `ControlsTest.java` | headless tests of the keys and the gamepad: defaults, rebinding, saving, held keys; the settings screen and level select |
+| `FeatureTest.java` | headless tests for the newer systems (checkpoints, ghosts, records, wisps, braziers and sigils, the frame clock), including over the real level routes |
+| `PanelTest.java` | headless tests of the whole panel, driven by keys, the mouse and a pad: records across restarts, game speed, and the view at every window size |
+| `EditorTest.java` | headless tests of the level editor: its edits, undo and saving, and the screen driven by the mouse and keys |
 | `tools/SfxGen.java` | synthesizes the `assets/sfx/*.wav` files |
 
 ## Finish stage
@@ -877,7 +988,9 @@ dims the screen with a brief **"LEVEL COMPLETE!"** title.
 A slam that touches down while still active checks every block directly under
 the player's feet. If they are all `CRACKED` (and you didn't land on a one-way
 platform), they are removed and the slam carries on, so you plunge through.
-If any of them is solid, the floor holds and you get the normal bounce. A
+If any of them is solid, the floor holds and you get the normal bounce. The
+exception is an edge: a slam that overhangs the solid floor beside a slab by
+`SLAM_EDGE_FORGIVENESS = 10` px or less slides off it and goes through. A
 normal landing never breaks them. Smashed blocks are put back on respawn or
 restart, so dying can't leave a level permanently open or stuck. The view
 draws jagged fractures on the slab and bursts it into marble chunks and dust

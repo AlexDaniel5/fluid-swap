@@ -11,7 +11,7 @@ import java.util.Set;
  * through the player's {@link Keymap}.
  *
  * <p>Actions (jump, dash, slam, form) fire once per press, not on key
- * repeat, and a press is passed on the moment it happens, so a tap that
+ * repeat or for as long as the key is down, and a press is passed on the moment it happens, so a tap that
  * starts and ends between two steps still counts. Held controls (move, up,
  * down) are applied to the world before every step by {@link #applyTo}.
  * An action stays held while any of its keys (or gamepad buttons) is down.
@@ -73,12 +73,8 @@ final class InputState {
     void applyTo(World.Input in) {
         boolean jump = isHeld(Action.JUMP);
         in.move((isHeld(Action.RIGHT) ? 1 : 0) - (isHeld(Action.LEFT) ? 1 : 0));
-        if (jump) {
-            in.pressJump();
-        } else {
-            in.releaseJump(); // let go: a rising jump is cut short
-        }
-        in.holdUp(jump);                    // hold up/jump to climb a waterfall
+        if (!jump) in.releaseJump();        // let go: a rising jump is cut short
+        in.holdUp(jump);                    // hold up/jump to swim up, burst out or climb a waterfall
         in.holdDown(isHeld(Action.DOWN));   // hold down to descend a waterfall
     }
 
@@ -89,7 +85,7 @@ final class InputState {
         }
     }
 
-    /** Let go of everything (a new level, a retry, or the keys were rebound). */
+    /** Let go of everything (a new run, or the keys were rebound). */
     void clear() {
         for (Set<Integer> keys : held.values()) keys.clear();
     }

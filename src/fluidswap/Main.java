@@ -1,6 +1,10 @@
 package fluidswap;
 
 import java.awt.GraphicsEnvironment;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.List;
+import java.util.stream.Collectors;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -13,7 +17,8 @@ import javax.swing.SwingUtilities;
  *   <li>{@code lvl1}, {@code lvl2}, ...: skips the menu and starts that level
  *       (e.g. {@code ./run.sh lvl1}).</li>
  *   <li>{@code --debug} (see {@code debug.sh}): draws every collision hitbox and
- *       trigger region over the scene. F5 reloads the current level's file.</li>
+ *       trigger region over the scene. F5 reloads the current level's file,
+ *       and F2 edits it (see {@link LevelEditor}).</li>
  *   <li>{@code --padcheck}: no window; prints what the gamepad reads, to
  *       check a real pad (see {@link PadCheck}).</li>
  * </ul>
@@ -52,12 +57,28 @@ public final class Main {
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             GamePanel panel = new GamePanel(startLevel, withDebug);
             frame.add(panel);
+            if (withDebug) {
+                frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+                frame.addWindowListener(new WindowAdapter() {
+                    @Override public void windowClosing(WindowEvent e) {
+                        if (mayQuit(frame, panel.unsavedLevels())) System.exit(0);
+                    }
+                });
+            }
             frame.pack();
             frame.setLocationRelativeTo(null);
             frame.setResizable(true);
             frame.setVisible(true);
             panel.requestFocusInWindow();
         });
+    }
+
+    /** Ask before quitting loses changes made in the level editor. */
+    private static boolean mayQuit(JFrame frame, List<Integer> unsaved) {
+        if (unsaved.isEmpty()) return true;
+        String levels = unsaved.stream().map(String::valueOf).collect(Collectors.joining(", "));
+        return JOptionPane.showConfirmDialog(frame, "Changes to level " + levels + " haven't been saved. Quit and lose them?",
+                "Fluid Swap", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
     }
 
     private static void usage(String problem) {

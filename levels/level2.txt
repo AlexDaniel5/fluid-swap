@@ -85,3 +85,9 @@ block  3720 0 40 950 solid           # left wall, to the sky
 block  3920 710 320 40 grass         # flag ledge
 block  3920 750 320 440 solid
 finish 4040 610 160 110
+
+# Tips, shown while the player is in the box. They aren't part of the layout:
+# changing them leaves best times and ghosts alone.
+hint 1160 760 640 280  Hold {jump} and {right} to ride the current off the edge
+hint 2460 800 600 560  Let it carry you round, and {dash} dash out through the hole on the right
+hint 3100 990 660 200  {dash} Dash against the current, again and again: water refills it

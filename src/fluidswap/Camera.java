@@ -16,6 +16,7 @@ final class Camera {
 
     private double x, y;          // top-left, world px
     private boolean placed;       // false until the first follow (which snaps)
+    private int lastViewW, lastViewH; // the view's size when last followed (world px)
 
     private double shakeTime, shakeDur;  // seconds left / total of the current shake
     private double shakeMag;             // peak offset in world px
@@ -32,13 +33,20 @@ final class Camera {
         shakeTime = shakeX = shakeY = 0;
     }
 
-    /** Ease toward keeping the player centred, clamped to the world. */
+    /**
+     * Ease toward keeping the player centred in a view of this many world px,
+     * clamped to the world. When the view's size changes it goes straight there,
+     * so a window made larger never shows past the level's edge.
+     */
     void follow(World world, int viewW, int viewH, double dt) {
         Player p = world.player;
         double targetX = clamp(p.x() - viewW / 2.0, (int) world.width(), viewW);
         double targetY = clamp(p.y() - viewH / 2.0, (int) world.height(), viewH);
 
-        if (!placed) {               // snap on the first frame, then ease
+        boolean resized = viewW != lastViewW || viewH != lastViewH;
+        lastViewW = viewW;
+        lastViewH = viewH;
+        if (!placed || resized) {    // snap on the first frame, then ease
             x = targetX;
             y = targetY;
             placed = true;
@@ -47,6 +55,13 @@ final class Camera {
         double k = Math.min(1.0, 10.0 * dt); // follow stiffness
         x += (targetX - x) * k;
         y += (targetY - y) * k;
+    }
+
+    /** Look straight at the part of the level with its top-left corner here (the level editor's view). */
+    void lookAt(double left, double top) {
+        x = left;
+        y = top;
+        placed = true;
     }
 
     /** Clamp a camera edge so the view stays inside the world (centering if smaller). */

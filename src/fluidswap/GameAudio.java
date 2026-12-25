@@ -3,14 +3,11 @@ package fluidswap;
 /**
  * Turns gameplay into sound. After each {@link World#step} it plays a sound
  * for each of that step's {@link WorldEvent}s, through the
- * {@link AudioManager}. Continuous sounds (the waterfall's rush, the "YOU
- * DIED" toll) follow the world's state instead. {@code World} itself stays
- * free of audio.
+ * {@link AudioManager}. Continuous sounds (the waterfall's rush)
+ * follow the world's state instead. {@code World} itself stays free of audio.
  */
 final class GameAudio {
 
-    /** Delay before the "YOU DIED" toll, so it lands as the title fades in. */
-    static final double TOLL_DELAY = 0.45;
     /** Landings slower than this (px/s) are too gentle to be heard. */
     static final double MIN_LANDING_SPEED = 220;
     /**
@@ -21,7 +18,7 @@ final class GameAudio {
 
     private final AudioManager audio;
 
-    private boolean wasClinging, tolled;
+    private boolean wasClinging;
     private long ticks, lastSplashTick = Long.MIN_VALUE / 2;
 
     GameAudio(AudioManager audio) {
@@ -34,19 +31,11 @@ final class GameAudio {
      */
     void reset(World w) {
         wasClinging = false;
-        tolled = false;
         audio.loop(Sfx.WATERFALL_LOOP, false);
     }
 
-    /** A level was entered (from the menu or the victory screen). */
+    /** A level was entered (from the menu or the victory screen) or restarted. */
     void levelStarted(World w) {
-        reset(w);
-        audio.play(Sfx.RESPAWN);
-    }
-
-    /** The player chose Retry after an urchin death (or restarted the level). */
-    void retried(World w) {
-        audio.stop(Sfx.DIED_TOLL, 350); // don't let the toll ring over the new life
         reset(w);
         audio.play(Sfx.RESPAWN);
     }
@@ -83,12 +72,6 @@ final class GameAudio {
         if (clinging != wasClinging) {
             audio.loop(Sfx.WATERFALL_LOOP, clinging);
             wasClinging = clinging;
-        }
-
-        // The "YOU DIED" toll, once the title has started to fade in.
-        if (w.killedByEnemy() && !tolled && w.deathElapsed() >= TOLL_DELAY) {
-            tolled = true;
-            audio.play(Sfx.DIED_TOLL);
         }
     }
 
@@ -138,7 +121,6 @@ final class GameAudio {
                         0.4 + 0.6 * k, 1.05 - 0.1 * k);
             }
         } else if (e instanceof WorldEvent.Died d) {
-            tolled = false;
             switch (d.cause()) {
                 case URCHIN -> audio.play(Sfx.DEATH_URCHIN);
                 case DOUSED -> audio.play(Sfx.DEATH_DOUSE);
@@ -147,7 +129,7 @@ final class GameAudio {
                 default -> audio.play(Sfx.DEATH_PIT);
             }
         } else if (e instanceof WorldEvent.Respawned) {
-            audio.play(Sfx.RESPAWN); // respawned after a death (Retry is announced by retried())
+            audio.play(Sfx.RESPAWN);
         } else if (e instanceof WorldEvent.Finished) {
             audio.play(lastLevel ? Sfx.ALL_COMPLETE : Sfx.LEVEL_COMPLETE);
         }

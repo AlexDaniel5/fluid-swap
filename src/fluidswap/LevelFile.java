@@ -16,7 +16,7 @@ import java.util.Map;
  * read with {@link #parse} and can be written back out with {@link #format}.
  *
  * <pre>
- * name      The Floating Pools        # shown in the HUD
+ * name      The Floating Pools        # shown on the menus
  * size      2800 1700                 # world width, height (the camera clamps to it)
  * spawn     540 1080                  # the player's centre at the start of every life
  * par       12.5                      # optional: the gold-medal time in seconds
@@ -34,11 +34,13 @@ import java.util.Map;
  * wisp      x y [x2 y2 period [phase]]  # a void wisp: hovering, or patrolling x,y <-> x2,y2 (round trip s)
  * brazier   x y id [lit]              # base centre on a block top; fire lights it, water douses it
  * gate      x y w h id [unlit]        # solid until every brazier 'id' is lit (unlit: until none is)
+ *
+ * hint      x y w h  Jump, then {dash} dash   # a tip shown while the player is in the box
  * </pre>
  *
- * {@code name}, {@code size} and {@code spawn} must each appear exactly once;
- * everything else may appear any number of times, in any order. Mistakes are
- * reported as {@code file:line: message}.
+ * {@code name}, {@code size} and {@code spawn} must each appear exactly once,
+ * and {@code par} at most once; everything else may appear any number of
+ * times, in any order. Mistakes are reported as {@code file:line: message}.
  */
 public final class LevelFile {
 
@@ -192,9 +194,14 @@ public final class LevelFile {
                         }
                         made = new Gate(v[0], v[1], positive(v[2]), positive(v[3]), id(tok[5]), whenLit);
                     }
+                    case "hint" -> {
+                        if (tok.length < 6) throw new IllegalArgumentException("hint needs x y w h and some text");
+                        double[] v = numbers(java.util.Arrays.copyOf(tok, 5), 4, 4);
+                        made = new HintZone(v[0], v[1], positive(v[2]), positive(v[3]), line.split("\\s+", 6)[5]);
+                    }
                     default -> throw new IllegalArgumentException("unknown keyword '" + tok[0]
                             + "' (expected name, size, spawn, par, block, water, lava, waterfall,"
-                            + " platform, hazard, urchin, finish, pearl, checkpoint, wisp, brazier or gate)");
+                            + " platform, hazard, urchin, finish, pearl, checkpoint, wisp, brazier, gate or hint)");
                 }
                 if (made != null) {
                     objects.add(made);
@@ -226,13 +233,15 @@ public final class LevelFile {
             else if (o instanceof Wisp wp) world.addWisp(wp);
             else if (o instanceof Brazier b) world.addBrazier(b);
             else if (o instanceof Gate g) world.addGate(g);
+            else if (o instanceof HintZone h) world.addHint(h);
         }
         return new Loaded(name, world, lines);
     }
 
     /**
      * Write a world out in this format (no comments; one section per kind).
-     * {@code parse(format(w))} rebuilds the same level.
+     * {@code parse(format(w))} rebuilds the same level. It is the level as it
+     * was built, whatever has been smashed or lit since.
      */
     public static String format(String name, World w) {
         StringBuilder sb = new StringBuilder();
@@ -240,7 +249,7 @@ public final class LevelFile {
         sb.append("size ").append(num(w.width())).append(' ').append(num(w.height())).append('\n');
         sb.append("spawn ").append(num(w.spawnX())).append(' ').append(num(w.spawnY())).append('\n');
         if (w.par() > 0) sb.append("par ").append(num(w.par())).append('\n');
-        for (Block b : w.blocks()) {
+        for (Block b : w.layoutBlocks()) {
             line(sb, "block", b.x, b.y, b.width, b.height).append(' ')
                     .append(b.type.name().toLowerCase(Locale.ROOT)).append('\n');
         }
@@ -273,6 +282,7 @@ public final class LevelFile {
             line(sb, "gate", g.x, g.y, g.width, g.height).append(' ').append(g.id)
                     .append(g.opensWhenLit ? "" : " unlit").append('\n');
         }
+        for (HintZone h : w.hints()) line(sb, "hint", h.x, h.y, h.width, h.height).append(' ').append(h.text).append('\n');
         return sb.toString();
     }
 

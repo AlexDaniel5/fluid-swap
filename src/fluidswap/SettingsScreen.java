@@ -44,7 +44,7 @@ final class SettingsScreen {
     private Zone zone = Zone.PAGE;
 
     /** {@code fullscreen} and {@code setFullscreen} read and change the window's mode. */
-    SettingsScreen(Keymap keymap, Settings settings, AudioManager audio, AudioControls sound,
+    SettingsScreen(Keymap keymap, Padmap padmap, Settings settings, AudioManager audio, AudioControls sound,
                    BooleanSupplier fullscreen, Consumer<Boolean> setFullscreen) {
         this.audio = audio;
         pages = new SettingsPage[] {
@@ -55,20 +55,25 @@ final class SettingsScreen {
                     volume(sound, Volume.MUSIC, "Music", "Background music", ""))),
             new OptionsPage("Game", audio, List.of(
                     new OptionsPage.Switch("Fullscreen", "Fill the whole screen", "F11", fullscreen, setFullscreen),
+                    new OptionsPage.Bar("Game speed", "Slowed runs set no best time", "",
+                            () -> true, Settings.MIN_SPEED / 10, () -> settings.gameSpeed() / 10, s -> {
+                                if (s * 10 != settings.gameSpeed()) audio.play(Sfx.UI_ADJUST);
+                                settings.setGameSpeed(s * 10);
+                            }),
                     new OptionsPage.Switch("Screen shake", "Shake the view on big hits", "",
                             settings::screenShake, settings::setScreenShake),
                     new OptionsPage.Switch("Best-run ghost", "Race your fastest run of each level", "",
                             settings::ghostShown, settings::setGhostShown),
-                    new OptionsPage.Switch("Control hints", "Show the movement keys while you play", "",
-                            settings::controlHints, settings::setControlHints))),
-            new ControlsPage(keymap, settings, audio)
+                    new OptionsPage.Switch("Tips", "Show how to do things where a level first needs them", "",
+                            settings::tipsShown, settings::setTipsShown))),
+            new ControlsPage(keymap, padmap, settings, audio)
         };
         tabs = new Rectangle[pages.length];
         for (int i = 0; i < tabs.length; i++) tabs[i] = new Rectangle();
     }
 
     private static OptionsPage.Bar volume(AudioControls sound, Volume v, String label, String note, String keys) {
-        return new OptionsPage.Bar(label, note, keys, sound::soundOn, () -> sound.step(v), s -> sound.setStep(v, s));
+        return new OptionsPage.Bar(label, note, keys, sound::soundOn, 0, () -> sound.step(v), s -> sound.setStep(v, s));
     }
 
     /** Opened: on the tab it was last on. */
@@ -92,9 +97,19 @@ final class SettingsScreen {
         return open;
     }
 
-    /** True while waiting for a key to bind (every key goes to the screen then). */
+    /** True while waiting for a key or button to bind (every key goes to the screen then). */
     boolean capturing() {
         return page().capturing();
+    }
+
+    /** True while waiting for a gamepad button to bind: give it to {@link #button}. */
+    boolean capturingButton() {
+        return page().capturingButton();
+    }
+
+    /** A gamepad button (a {@link PadState} bit) went down while {@link #capturingButton}. */
+    void button(int button) {
+        page().captureButton(button);
     }
 
     /** A key went down. Returns true when the screen should close. */

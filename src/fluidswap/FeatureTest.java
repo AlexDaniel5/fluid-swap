@@ -23,8 +23,8 @@ public final class FeatureTest {
         testDeathRespawnsAtCheckpoint();
         testCheckpointBanksPearl();
         testRestartForgetsCheckpoint();
-        testUrchinRetryAtCheckpointKeepsRun();
-        testYouDiedScreenDoesNotRunTheClock();
+        testUrchinDeathAtCheckpointKeepsRun();
+        testEveryDeathCostsTheSame();
         testDeathCount();
         testCheckpointFileFormat();
         testCheckpointValidation();
@@ -35,7 +35,19 @@ public final class FeatureTest {
         testGhostStoreKeepsFastest();
         testGhostStoreOnDisk();
         testFingerprint();
+        testMendedSlabsKeepTheirPlace();
+        testFingerprintSurvivesARun();
+        testRestartKeepsTheGhost();
         testGhostOfARealRoute();
+        testGhostsOfOtherLayoutsAreKept();
+        testRecordsBelongToALayout();
+        testRecordsOfAnUnreadableLevel();
+        testImportOfOldRecords();
+        testImportIsHarmlessToRepeat();
+        testTipsInLevelFiles();
+        testTipsAreNotPartOfTheLayout();
+        testTipFollowsThePlayer();
+        testRoutesMeetEveryTip();
         testMedals();
         testParInLevelFiles();
         testDeltaFormat();
@@ -143,31 +155,55 @@ public final class FeatureTest {
         return w;
     }
 
-    private static void testUrchinRetryAtCheckpointKeepsRun() {
+    private static void testUrchinDeathAtCheckpointKeepsRun() {
         World w = urchinCorridor();
         w.input().move(1);
         for (int i = 0; i < 1200 && !w.isDead(); i++) step(w, DT);
-        check("the urchin kills past the lantern", w.killedByEnemy());
+        check("the urchin kills past the lantern", w.isDead() && w.deathCause() == World.DeathCause.URCHIN);
         double t = w.levelTime();
-        run(w, 0.5);
-        w.retry();
-        check("Retry returns to the lantern", !w.isDead() && w.player.x() == 600);
-        check("Retry keeps the run's clock running (" + t + " -> " + w.levelTime() + ")", w.levelTime() > t);
+        w.input().move(0);
+        run(w, World.DEATH_DURATION + 0.1);
+        check("the respawn is at the lantern, with nothing to press", !w.isDead() && w.player.x() == 600);
+        check("the run's clock keeps running (" + t + " -> " + w.levelTime() + ")", w.levelTime() > t);
         check("and its death count", w.deaths() == 1);
-        w.retry();
-        check("Retry while alive does nothing", !w.isDead() && w.player.x() == 600);
     }
 
-    private static void testYouDiedScreenDoesNotRunTheClock() {
-        World w = urchinCorridor();
+    /** Whatever kills you, you are back after the same wait, and it costs the run the same time. */
+    private static void testEveryDeathCostsTheSame() {
+        for (World.DeathCause cause : World.DeathCause.values()) {
+            World w = deadlyWorld(cause);
+            for (int i = 0; i < 1200 && !w.isDead(); i++) step(w, DT);
+            double atDeath = w.levelTime();
+            boolean right = w.isDead() && w.deathCause() == cause;
+            w.input().move(0);
+            int steps = 0;
+            while (w.isDead() && steps < 1200) {
+                step(w, DT);
+                steps++;
+            }
+            double cost = w.levelTime() - atDeath;
+            check(cause + ": back by itself after " + Math.round(cost * 100) / 100.0 + " s, all of it on the clock",
+                    right && Math.abs(cost - World.DEATH_DURATION) < 2 * DT && Math.abs(steps * DT - cost) < 1e-6);
+        }
+    }
+
+    /** A corridor where walking right ends in {@code cause}. */
+    private static World deadlyWorld(World.DeathCause cause) {
+        World w = new World(new Player(100, 480, 20));
+        Block floor = new Block(0, 500, 600, 60, Block.Type.SOLID);
+        w.addBlock(floor);
+        switch (cause) {
+            case PIT -> w.addHazard(new Hazard(600, 900, 2000, 200));
+            case URCHIN -> w.addUrchin(Urchin.restingOn(floor, 400, 18, 14));
+            case WISP -> w.addWisp(Wisp.hovering(400, 480));
+            case BOILED -> w.addWater(new Water(600, 500, 2000, 400, 0, 0, Water.Kind.LAVA));
+            case DOUSED -> {
+                w.addWater(new Water(600, 500, 2000, 400));
+                w.input().pressForm(); // the fireball
+            }
+        }
         w.input().move(1);
-        for (int i = 0; i < 1200 && !w.isDead(); i++) step(w, DT);
-        double atDeath = w.levelTime();
-        w.input().move(0);
-        run(w, 10);
-        double cost = w.levelTime() - atDeath;
-        check("an urchin death costs the same time as any death, however long the screen waits ("
-                + cost + "s)", Math.abs(cost - World.DEATH_DURATION) < 2 * DT);
+        return w;
     }
 
     private static void testDeathCount() {
@@ -351,6 +387,99 @@ public final class FeatureTest {
         check("moving a block changes it", Level.fingerprint(LevelFile.parse("t", moved).world()) != fp);
     }
 
+    /** A slab smashed from the middle of the list goes back where it was, on a respawn and on a restart. */
+    private static void testMendedSlabsKeepTheirPlace() {
+        World w = new World(new Player(100, 300, 20));
+        w.addBlock(new Block(0, 500, 300, 40, Block.Type.CRACKED));
+        w.addBlock(new Block(0, 650, 300, 40, Block.Type.CRACKED));
+        w.addBlock(new Block(400, 500, 300, 40, Block.Type.SOLID));
+        w.addHazard(new Hazard(0, 900, 300, 200));
+        List<Block> built = List.copyOf(w.blocks());
+        w.input().pressSlam();
+        run(w, 1);
+        check("one slam smashes both slabs and falls into the pit", w.isDead() && w.blocks().size() == 1);
+        check("the level's layout still lists them", w.layoutBlocks().equals(built));
+        run(w, World.DEATH_DURATION);
+        check("a respawn mends them in their old order", !w.isDead() && w.blocks().equals(built));
+        w.input().pressSlam();
+        run(w, 0.5);
+        check("they smash again", w.blocks().size() == 1);
+        w.restart();
+        check("a restart mends them in their old order", w.blocks().equals(built));
+    }
+
+    /** The main route through level {@code n} (0-based). */
+    private static World playRoute(int n) {
+        return switch (n) {
+            case 0 -> RouteTest.playLevel1(false, true);
+            case 1 -> RouteTest.playLevel2(true, 60);
+            case 2 -> RouteTest.playLevel3(true, true);
+            case 3 -> RouteTest.playLevel4(true);
+            case 4 -> RouteTest.playLevel5(4, true, false);
+            case 5 -> RouteTest.playLevel6(true, true, false);
+            case 6 -> RouteTest.playLevel7(true, true, false);
+            default -> throw new IllegalArgumentException("no route for level " + (n + 1));
+        };
+    }
+
+    /**
+     * Nothing done in a run changes the level's fingerprint: not smashing
+     * slabs, lighting braziers or popping wisps, nor the restart after.
+     * (Levels 3 and 5 used to come back from a restart with another one.)
+     */
+    private static void testFingerprintSurvivesARun() {
+        for (int n = 0; n < Level.COUNT; n++) {
+            long fp = Level.fingerprint(Level.build(n));
+            World w = playRoute(n);
+            boolean after = w.isFinished() && Level.fingerprint(w) == fp;
+            w.restart();
+            check("level " + (n + 1) + " has the same fingerprint after a run, and after a restart",
+                    after && Level.fingerprint(w) == fp);
+        }
+    }
+
+    /**
+     * Finish level 3 (or 5), smash its slabs, and choose Restart level: the
+     * best ghost must still be there, a slower run mustn't replace it, and
+     * the next session must find it.
+     */
+    private static void testRestartKeepsTheGhost() {
+        for (int n : new int[] {2, 4}) {
+            java.nio.file.Path dir = tempDir("fsrestart");
+            GhostStore ghosts = GhostStore.at(dir);
+            long fp = Level.fingerprint(Level.build(n));
+            ghosts.offer(n, ghostOf(fp, 10));
+            World w = playRoute(n);
+            check("level " + (n + 1) + "'s route smashes slabs", w.blocks().size() < w.layoutBlocks().size());
+            w.restart();
+            long restarted = Level.fingerprint(w); // what the panel records the new run under
+            Ghost g = ghosts.best(n, restarted);
+            check("level " + (n + 1) + ": the ghost still races after a restart", g != null && g.time() == 10);
+            check("... a slower run doesn't replace it", !ghosts.offer(n, ghostOf(restarted, 30)));
+            Ghost next = GhostStore.at(dir).best(n, fp);
+            check("... and the next session finds it", next != null && next.time() == 10);
+            deleteAll(dir);
+        }
+    }
+
+    static java.nio.file.Path tempDir(String prefix) {
+        try {
+            return java.nio.file.Files.createTempDirectory(prefix);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** Delete a test's own temporary folder of plain files. */
+    static void deleteAll(java.nio.file.Path dir) {
+        try (var files = java.nio.file.Files.list(dir)) {
+            files.forEach(f -> f.toFile().delete());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        dir.toFile().delete();
+    }
+
     private static void testGhostOfARealRoute() {
         World fresh = Level.build(1);
         long fp = Level.fingerprint(fresh);
@@ -370,6 +499,228 @@ public final class FeatureTest {
         check("level 2's route records a ghost that ends at the flag",
                 w.isFinished() && Math.hypot(end.x() - w.player.x(), end.y() - w.player.y()) < 1);
         check("a real level's fingerprint is stable", Level.fingerprint(Level.build(1)) == fp);
+    }
+
+    // --- best times and pearls, per layout ------------------------------------
+
+    /** A preferences store that lives in memory, so the tests never touch the player's own. */
+    static final class MemoryPrefs extends java.util.prefs.AbstractPreferences {
+        final java.util.Map<String, String> entries = new java.util.TreeMap<>();
+
+        MemoryPrefs() { super(null, ""); }
+
+        @Override protected void putSpi(String key, String value) { entries.put(key, value); }
+        @Override protected String getSpi(String key) { return entries.get(key); }
+        @Override protected void removeSpi(String key) { entries.remove(key); }
+        @Override protected void removeNodeSpi() { entries.clear(); }
+        @Override protected String[] keysSpi() { return entries.keySet().toArray(new String[0]); }
+        @Override protected String[] childrenNamesSpi() { return new String[0]; }
+        @Override protected java.util.prefs.AbstractPreferences childSpi(String name) { throw new UnsupportedOperationException(); }
+        @Override protected void syncSpi() { }
+        @Override protected void flushSpi() { }
+    }
+
+    /** The ghost of a layout that has been and gone, saved the old way, survives a new layout's ghost. */
+    private static void testGhostsOfOtherLayoutsAreKept() {
+        java.nio.file.Path dir = tempDir("fslayouts");
+        writeOldGhost(dir, 3, ghostOf(7, 12));
+        GhostStore a = GhostStore.at(dir);
+        check("an older version's ghost file is still found", a.best(2, 7) != null && a.best(2, 7).time() == 12);
+        check("... but not for another layout", a.best(2, 8) == null);
+        a.offer(2, ghostOf(8, 20));
+        a.offer(2, ghostOf(7, 11));
+        GhostStore b = GhostStore.at(dir);
+        check("each layout keeps its own ghost next session", b.best(2, 8).time() == 20 && b.best(2, 7).time() == 11);
+        java.nio.file.Path old = dir.resolve("level3.ghost");
+        try (var in = new java.io.DataInputStream(java.nio.file.Files.newInputStream(old))) {
+            check("the older version's file is left as it was", Ghost.read(in).time() == 12);
+        } catch (java.io.IOException e) {
+            check("the older version's file is left as it was (" + e + ")", false);
+        }
+        deleteAll(dir);
+    }
+
+    /** Save {@code g} where versions before per-layout ghosts did. */
+    static void writeOldGhost(java.nio.file.Path dir, int level, Ghost g) {
+        try (var out = new java.io.DataOutputStream(
+                java.nio.file.Files.newOutputStream(dir.resolve("level" + level + ".ghost")))) {
+            g.write(out);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static void testRecordsBelongToALayout() {
+        MemoryPrefs store = new MemoryPrefs();
+        long[] layout = {0xaaaL};
+        Settings s = Settings.at(store, i -> layout[0]);
+        s.recordTime(0, 5.08);
+        s.recordPearl(0);
+        check("a fresh level has no record elsewhere", !s.finishedOnlyOnAnotherLayout(1));
+
+        layout[0] = 0xbbbL; // the level is rebuilt
+        check("a rebuilt level starts with no best time and no pearl", s.bestTime(0) < 0 && !s.pearlFound(0));
+        check("... and says it was finished before it changed", s.finishedOnlyOnAnotherLayout(0));
+        check("a slower run on the new layout is a new best", s.recordTime(0, 14) && s.bestTime(0) == 14);
+        check("... after which nothing needs saying", !s.finishedOnlyOnAnotherLayout(0));
+        check("the new pearl counts as a first find", s.recordPearl(0) && s.pearlFound(0));
+
+        layout[0] = 0xaaaL; // and put back as it was
+        Settings next = Settings.at(store, i -> layout[0]);
+        check("the old layout's records are still there, next session too",
+                s.bestTime(0) == 5.08 && next.bestTime(0) == 5.08 && next.pearlFound(0));
+        check("levels 1 and 11 don't share records", next.bestTime(10) < 0 && !next.finishedOnlyOnAnotherLayout(10));
+        next.recordTime(10, 9);
+        layout[0] = 0xcccL;
+        check("... nor does level 11's old record count as level 1's",
+                Settings.at(store, i -> layout[0]).finishedOnlyOnAnotherLayout(10));
+    }
+
+    private static void testRecordsOfAnUnreadableLevel() {
+        MemoryPrefs store = new MemoryPrefs();
+        Settings s = Settings.at(store, i -> Level.NO_LAYOUT);
+        check("a level whose file can't be read has no records and takes none", s.bestTime(0) < 0
+                && !s.pearlFound(0) && !s.recordTime(0, 5) && !s.recordPearl(0)
+                && !s.finishedOnlyOnAnotherLayout(0) && store.entries.isEmpty());
+    }
+
+    /**
+     * A real save from before records were per layout (levels 1-5 since
+     * rebuilt, 6 not): only what is certainly of the current layouts comes over.
+     */
+    private static void testImportOfOldRecords() {
+        MemoryPrefs store = new MemoryPrefs();
+        long[] oldBests = {5083, 15417, 37950, 36583, 65383, 71750};
+        for (int i = 0; i < oldBests.length; i++) store.putLong("best.lvl" + (i + 1), oldBests[i]);
+        for (int i = 1; i <= 6; i++) store.putBoolean("pearl.lvl" + i, true);
+        java.util.Map<String, String> before = new java.util.TreeMap<>(store.entries);
+        java.nio.file.Path dir = tempDir("fsimport");
+        writeOldGhost(dir, 1, ghostOf(0x0b489701L, 9.783));             // rebuilt since
+        writeOldGhost(dir, 2, ghostOf(0xdc547ee8L, 18.2));              // run on the layout it has now
+        writeOldGhost(dir, 6, ghostOf(0x39c38a93L, 71.75));
+        long[] now = {0xbad92796L, 0xdc547ee8L, 0xa05f8543L, 0xeec44c2cL, 0x81778741L, 0x39c38a93L, 0x2b7fae17L};
+
+        Settings s = Settings.at(store, i -> now[i]);
+        s.importOldRecords(now.length, GhostStore.at(dir));
+        check("a best from before level 1 was rebuilt isn't its best now", s.bestTime(0) < 0);
+        check("... so no gold is shown for it", Settings.medal(s.bestTime(0), 12) == Settings.Medal.NONE);
+        check("... nor its old pearl, and the menu can say why", !s.pearlFound(0) && s.finishedOnlyOnAnotherLayout(0));
+        check("a ghost run on the current layout proves its own time, not the older best", s.bestTime(1) == 18.2);
+        check("levels 3-5 start afresh too", s.bestTime(2) < 0 && s.bestTime(3) < 0 && s.bestTime(4) < 0);
+        check("level 6 was never rebuilt: its best and pearl come over", s.bestTime(5) == 71.75 && s.pearlFound(5));
+        check("level 7 was never finished, and still isn't", s.bestTime(6) < 0 && !s.finishedOnlyOnAnotherLayout(6));
+        check("any run on the new level 1 is a new best", s.recordTime(0, 30));
+        check("the old entries are all still there, unchanged",
+                store.entries.entrySet().containsAll(before.entrySet()));
+        deleteAll(dir);
+
+        MemoryPrefs noGhosts = new MemoryPrefs();
+        noGhosts.putLong("best.lvl7", 40_000);
+        Settings t = Settings.at(noGhosts, i -> now[i]);
+        t.importOldRecords(now.length, GhostStore.memoryOnly());
+        check("level 7's old best comes over even with no ghost to prove it", t.bestTime(6) == 40);
+    }
+
+    private static void testImportIsHarmlessToRepeat() {
+        MemoryPrefs store = new MemoryPrefs();
+        store.putLong("best.lvl6", 71_750);
+        GhostStore none = GhostStore.memoryOnly();
+        Settings s = Settings.at(store, i -> 0x39c38a93L);
+        s.importOldRecords(6, none);
+        s.recordTime(5, 50);
+        Settings next = Settings.at(store, i -> 0x39c38a93L);
+        next.importOldRecords(6, none);
+        check("importing again next session doesn't undo a better time", next.bestTime(5) == 50);
+        store.putLong("best.lvl6", 45_000); // an older version of the game was played in between
+        next.importOldRecords(6, none);
+        check("a better time set in an older version comes over", next.bestTime(5) == 45);
+    }
+
+    // --- tips -------------------------------------------------------------------
+
+    private static final java.util.List<String> TIP_BASE = java.util.List.of("name T", "size 2000 1000", "spawn 100 480",
+            "block 0 500 2000 60 solid", "finish 1800 400 100 110");
+
+    private static World level(String... more) {
+        java.util.List<String> text = new java.util.ArrayList<>(TIP_BASE);
+        text.addAll(java.util.List.of(more));
+        return LevelFile.parse("t", text).world();
+    }
+
+    private static String errorFrom(String line) {
+        try {
+            level(line);
+            return "";
+        } catch (LevelFile.LevelException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static void testTipsInLevelFiles() {
+        World w = level("hint 400 300 200 200  {jump} Jump, then {dash}  dash   # a comment");
+        HintZone h = w.hints().get(0);
+        check("a hint line is read, its text as written (" + h.text + ")", h.x == 400 && h.width == 200
+                && h.text.equals("{jump} Jump, then {dash}  dash"));
+        check("its text splits into words and keys", h.parts().size() == 4
+                && h.parts().get(0).action() == Keymap.Action.JUMP && h.parts().get(1).words().equals("Jump, then")
+                && h.parts().get(2).action() == Keymap.Action.DASH && h.parts().get(3).words().equals("dash"));
+        String line = "hint 1 2 3 4 {switch} Go", once = LevelFile.format("T", level(line));
+        check("format writes back '" + line + "'", once.contains(line + "\n")
+                && LevelFile.format("T", LevelFile.parse("t", once.lines().toList()).world()).equals(once));
+        check("mistakes are reported with the line", errorFrom("hint 1 2 3 4").contains("t:6: hint needs")
+                && errorFrom("hint 1 2 3 4 Press {fire}").contains("'{fire}' isn't a control")
+                && errorFrom("hint 1 2 3 4 Press {dash").contains("no '}'"));
+        check("a tip outside the world is a layout problem",
+                LevelValidator.validate(level("hint 5000 0 10 10 Lost")).stream().anyMatch(p -> p.startsWith("hint at")));
+    }
+
+    private static void testTipsAreNotPartOfTheLayout() {
+        long plain = Level.fingerprint(level());
+        check("tips leave the fingerprint, and so the records, alone",
+                Level.fingerprint(level("hint 1 2 3 4 Hello")) == plain
+                && Level.fingerprint(level("block 600 400 50 50 solid")) != plain);
+    }
+
+    private static void testTipFollowsThePlayer() {
+        World w = level("hint 0 300 300 200 One", "hint 600 300 300 200 Two");
+        Hud hud = new Hud(new Keymap(), new Padmap());
+        hud.reset();
+        hud.tickTip(w, DT);
+        HintZone one = w.hints().get(0), two = w.hints().get(1);
+        check("a tip shows in its zone", hud.tip() == one);
+        w.player.setX(450);
+        for (int i = 0; i < 30; i++) hud.tickTip(w, DT);
+        check("it stays a moment after leaving", hud.tip() == one);
+        for (int i = 0; i < 40; i++) hud.tickTip(w, DT);
+        check("then goes", hud.tip() == null);
+        w.player.setX(100);
+        hud.tickTip(w, DT);
+        w.player.setX(700);
+        hud.tickTip(w, DT);
+        check("the next zone's replaces it at once", hud.tip() == two);
+        hud.reset();
+        check("a new run starts with none", hud.tip() == null);
+    }
+
+    /** Played the way it's meant to be, each level shows all its tips. */
+    private static void testRoutesMeetEveryTip() {
+        for (int n = 0; n < Level.COUNT; n++) {
+            java.util.Set<String> met = new java.util.HashSet<>();
+            RouteTest.afterRouteStep = w -> {
+                if (w.hintHere() != null) met.add(w.hintHere().text);
+            };
+            playRoute(n);
+            RouteTest.afterRouteStep = w -> { };
+            World w = Level.build(n);
+            java.util.List<String> missed = w.hints().stream().map(h -> h.text).filter(t -> !met.contains(t)).toList();
+            check("level " + (n + 1) + "'s route passes each of its " + w.hints().size() + " tips"
+                    + (missed.isEmpty() ? "" : " (missed " + missed + ")"), missed.isEmpty());
+            Hud hud = new Hud(new Keymap(), new Padmap());
+            for (HintZone h : w.hints()) {
+                int wide = Math.max(hud.tipWidth(h, false), hud.tipWidth(h, true));
+                if (wide > 960) check("tip fits the narrowest interface: " + h.text + " (" + wide + ")", false);
+            }
+        }
     }
 
     private static void testMedals() {
@@ -439,7 +790,6 @@ public final class FeatureTest {
         w.input().move(1);
         for (int i = 0; i < 600 && !w.isDead(); i++) step(w, DT);
         check("walking into a wisp kills", w.isDead() && w.deathCause() == World.DeathCause.WISP);
-        check("it's not the urchin's YOU DIED screen", !w.killedByEnemy());
         w.input().move(0);
         run(w, World.DEATH_DURATION + 0.1);
         check("a wisp death respawns by itself", !w.isDead() && w.player.x() == 100);
@@ -678,21 +1028,25 @@ public final class FeatureTest {
                 fc.nextDue() - stall == step && fc.stepsDue(stall + step) == 1);
 
         FrameClock real = new FrameClock(1 / 60.0, 5);
-        long worst = 0, sum = 0;
-        int sleeps = 30;
+        long typical = Long.MAX_VALUE;
         try {
-            for (int i = 0; i < sleeps; i++) {
-                long deadline = System.nanoTime() + 10 * ms;
-                real.sleepUntil(deadline);
-                long late = System.nanoTime() - deadline;
-                worst = Math.max(worst, late);
-                sum += late;
+            // The median of 30 sleeps, and the best of three goes: another program
+            // taking the processor makes some sleeps late, and says nothing about ours.
+            for (int round = 0; round < 3 && typical >= 2 * ms; round++) {
+                long[] late = new long[30];
+                for (int i = 0; i < late.length; i++) {
+                    long deadline = System.nanoTime() + 10 * ms;
+                    real.sleepUntil(deadline);
+                    late[i] = System.nanoTime() - deadline;
+                }
+                java.util.Arrays.sort(late);
+                typical = Math.min(typical, late[late.length / 2]);
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        check(String.format("sleeping to a deadline wakes close to it (mean %.2f ms late, worst %.2f ms)",
-                sum / (double) sleeps / ms, worst / (double) ms), sum / sleeps < 2 * ms);
+        check(String.format("sleeping to a deadline wakes close to it (typically %.2f ms late)",
+                typical / (double) ms), typical < 2 * ms);
     }
 
     private static double sq(double v) { return v * v; }

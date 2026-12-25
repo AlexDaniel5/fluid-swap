@@ -23,7 +23,7 @@ import java.awt.Polygon;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -62,7 +62,10 @@ final class Renderer {
     // Blocks are static, so each is rendered once into a grid-sized sprite.
     // BLOCK_PAD (grid px) leaves room for trim that pokes past the box.
     private static final int BLOCK_PAD = 4;
-    private final Map<Block, BufferedImage> blockSprites = new IdentityHashMap<>();
+    // They're kept by what they look like, as the level editor rebuilds the level at every change.
+    private record BlockLook(double x, double y, double w, double h, Block.Type type) {}
+    private final Map<BlockLook, BufferedImage> blockSprites = new HashMap<>();
+    private static final int MOST_SPRITES = 1000;
 
     private BufferedImage canvas;   // low-res world canvas
     private BufferedImage skyImage; // cached dithered gradient (per canvas size)
@@ -76,9 +79,9 @@ final class Renderer {
         blockSprites.clear();
     }
 
-    /** The canvas for a {@code viewW} x {@code viewH} window, made or remade to fit. */
-    private BufferedImage canvasFor(int viewW, int viewH) {
-        int lw = (viewW + PX - 1) / PX, lh = (viewH + PX - 1) / PX;
+    /** The canvas for a view, made or remade to fit. */
+    private BufferedImage canvasFor(View view) {
+        int lw = (view.worldW() + PX - 1) / PX, lh = (view.worldH() + PX - 1) / PX;
         if (canvas == null || canvas.getWidth() != lw || canvas.getHeight() != lh) {
             canvas = new BufferedImage(lw, lh, BufferedImage.TYPE_INT_RGB);
             skyImage = null;
@@ -93,14 +96,14 @@ final class Renderer {
         return c;
     }
 
-    /** The drifting backdrop alone, filling the window (behind the menus). */
-    void paintBackdrop(Graphics2D g2, int viewW, int viewH, long frame) {
+    /** The drifting backdrop alone, filling the view (behind the menus). */
+    void paintBackdrop(Graphics2D g2, View view, long frame) {
         this.frame = frame;
-        BufferedImage cv = canvasFor(viewW, viewH);
+        BufferedImage cv = canvasFor(view);
         Graphics2D c = pixelGraphics(cv);
         drawBackdrop(c, cv.getWidth(), cv.getHeight(), 0, 0);
         c.dispose();
-        PixelArt.blowUp(g2, cv);
+        PixelArt.blowUp(g2, cv, view.zoom());
     }
 
     /**
@@ -108,11 +111,11 @@ final class Renderer {
      * level's pearl as a ghost (found on an earlier run); {@code ghost} is
      * where the best run's ghost orb is, or null for none.
      */
-    void paintWorld(Graphics2D g2, int viewW, int viewH, World world, Camera camera,
+    void paintWorld(Graphics2D g2, View view, World world, Camera camera,
                     Particles particles, boolean foundBefore, Ghost.Pose ghost, long frame) {
         this.world = world;
         this.frame = frame;
-        BufferedImage cv = canvasFor(viewW, viewH);
+        BufferedImage cv = canvasFor(view);
         int lw = cv.getWidth(), lh = cv.getHeight();
 
         // Camera snapped to the art-pixel grid so nothing shimmers as it scrolls.
@@ -125,7 +128,7 @@ final class Renderer {
         c.translate(-camGX, -camGY);
         // World-space view rectangle for culling.
         double vl = camGX * PX - CULL_MARGIN, vt = camGY * PX - CULL_MARGIN;
-        double vr = camGX * PX + viewW + CULL_MARGIN, vb = camGY * PX + viewH + CULL_MARGIN;
+        double vr = camGX * PX + view.worldW() + CULL_MARGIN, vb = camGY * PX + view.worldH() + CULL_MARGIN;
 
         for (Waterfall f : world.waterfalls()) {
             if (f.overlaps(vl, vt, vr, vb)) drawWaterfall(c, f);
@@ -199,7 +202,7 @@ final class Renderer {
         particles.drawSparkles(c);
         c.dispose();
 
-        PixelArt.blowUp(g2, cv);
+        PixelArt.blowUp(g2, cv, view.zoom());
     }
 
     // ---------------------------------------------------------------- backdrop
@@ -481,7 +484,14 @@ final class Renderer {
 
     /** The cached sprite for a block, rendering it on first use. */
     private BufferedImage blockSprite(Block b) {
-        return blockSprites.computeIfAbsent(b, Renderer::renderBlockSprite);
+        BlockLook look = new BlockLook(b.x, b.y, b.width, b.height, b.type);
+        BufferedImage sprite = blockSprites.get(look);
+        if (sprite == null) {
+            if (blockSprites.size() >= MOST_SPRITES) blockSprites.clear(); // sizes gone through in the editor
+            sprite = renderBlockSprite(b);
+            blockSprites.put(look, sprite);
+        }
+        return sprite;
     }
 
     /**
@@ -1019,7 +1029,7 @@ final class Renderer {
         // Heading, from where it will be a moment from now (for the eyes and trail).
         double dx = 0, dy = 0;
         if (w.period > 0) {
-            double t = world.clock() / w.period + w.phase;
+            double t = world.levelTime() / w.period + w.phase;
             double s = Math.sin(2 * Math.PI * t);
             dx = (w.x2 - w.x1) * s;
             dy = (w.y2 - w.y1) * s;
@@ -1161,13 +1171,14 @@ final class Renderer {
      * Debug overlay (./debug.sh): every hitbox outlined in green lines, drawn in
      * full-resolution screen space so the edges sit exactly where World collides.
      */
-    void paintHitboxes(Graphics2D g, World world, Camera camera, int viewW, int viewH) {
+    void paintHitboxes(Graphics2D g, View view, World world, Camera camera) {
         int ox = camera.gridX() * PX, oy = camera.gridY() * PX;
         Graphics2D d = (Graphics2D) g.create();
+        d.scale(view.zoom() / (double) PX, view.zoom() / (double) PX);
         d.translate(-ox, -oy);
         d.setColor(HITBOX);
         double vl = ox - CULL_MARGIN, vt = oy - CULL_MARGIN;
-        double vr = ox + viewW + CULL_MARGIN, vb = oy + viewH + CULL_MARGIN;
+        double vr = ox + view.worldW() + CULL_MARGIN, vb = oy + view.worldH() + CULL_MARGIN;
 
         List<Rect> rects = new ArrayList<>();
         rects.addAll(world.blocks());
@@ -1180,6 +1191,7 @@ final class Renderer {
         rects.addAll(world.checkpoints());
         rects.addAll(world.braziers());
         rects.addAll(world.gates());
+        rects.addAll(world.hints());
         for (Rect r : rects) {
             if (r.right() < vl || r.left() > vr || r.bottom() < vt || r.top() > vb) continue;
             int x = (int) Math.round(r.x), y = (int) Math.round(r.y);

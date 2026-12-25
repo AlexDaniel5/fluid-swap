@@ -54,6 +54,7 @@ public final class Level {
 
     private static final String[] NAMES = new String[COUNT];
     private static final double[] PARS = new double[COUNT];
+    private static final Long[] LAYOUTS = new Long[COUNT]; // null until asked for
     static {
         readHeaders();
     }
@@ -78,6 +79,24 @@ public final class Level {
         return PARS[n];
     }
 
+    /** What {@link #layout} says of a level whose file can't be read. */
+    public static final long NO_LAYOUT = -1;
+
+    /**
+     * The {@link #fingerprint} of level {@code n}'s (0-based) layout, as its
+     * file last said. Best times, pearls and ghosts are kept under it.
+     */
+    public static long layout(int n) {
+        if (LAYOUTS[n] == null) {
+            try {
+                LAYOUTS[n] = fingerprint(LevelFile.read(file(n)).world());
+            } catch (LevelFile.LevelException e) {
+                LAYOUTS[n] = NO_LAYOUT; // build() will report it properly
+            }
+        }
+        return LAYOUTS[n];
+    }
+
     /** Read, build and validate level {@code n} (0-based). */
     public static World build(int n) {
         return load(n).world();
@@ -91,18 +110,20 @@ public final class Level {
         LevelFile.Loaded loaded = load(file(n));
         NAMES[n] = loaded.name();
         PARS[n] = loaded.world().par();
+        LAYOUTS[n] = fingerprint(loaded.world());
         return loaded;
     }
 
     /**
-     * A fingerprint of a freshly built level's layout (everything but its
-     * name and par, written out canonically, so comments and spacing don't
-     * count). Ghosts recorded on another layout are ignored.
+     * A fingerprint of a level's layout (everything but its name, par and
+     * tips, written out canonically, so comments and spacing don't count). It
+     * is the same at any point in a run. Ghosts, best times and pearls belong to the
+     * layout they were earned on.
      */
     public static long fingerprint(World w) {
         java.util.zip.CRC32 crc = new java.util.zip.CRC32();
         String text = LevelFile.format("", w).lines()
-                .filter(l -> !l.startsWith("par ")).reduce("", (a, b) -> a + b + "\n");
+                .filter(l -> !l.startsWith("par ") && !l.startsWith("hint ")).reduce("", (a, b) -> a + b + "\n");
         crc.update(text.getBytes(StandardCharsets.UTF_8));
         return crc.getValue();
     }

@@ -61,7 +61,7 @@ final class Particles {
         this.fx = fx;
     }
 
-    /** Drop every effect (a new level, a retry). */
+    /** Drop every effect (a new run). */
     void clear() {
         droplets.clear();
         ghosts.clear();

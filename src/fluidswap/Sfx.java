@@ -43,7 +43,6 @@ public enum Sfx {
     // Death and respawn
     DEATH_PIT("death_pit", 1, 0.5, 0, 300, 1),
     DEATH_URCHIN("death_urchin", 1, 0.65, 0, 300, 1),
-    DIED_TOLL("died_toll", 1, 0.5, 0, 300, 1),
     DEATH_DOUSE("death_douse", 1, 0.55, 0.03, 300, 1),
     DEATH_BOIL("death_boil", 1, 0.55, 0.03, 300, 1),
     RESPAWN("respawn", 1, 0.32, 0, 300, 1),

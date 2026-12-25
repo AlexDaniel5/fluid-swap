@@ -7,12 +7,11 @@ import java.util.function.IntConsumer;
 /**
  * Turns the gamepad's state, read once per step, into the game's controls.
  *
- * <p>In a level: the D-pad or left stick moves (down climbs down), A or
- * D-pad up jumps, X or RB dashes, B slams, Y or LB switches form, and Start
- * pauses; on the end screens A is the button (next level / retry). In the
- * menus the pad stands in for the keyboard: D-pad or stick to move the
- * highlight, A to choose, B (or Start, or Back) to go back or resume, and
- * LB / RB to change tab on the settings screen.
+ * <p>In a level the buttons do what the player's {@link Padmap} says, and Start
+ * pauses; on the victory screen A is its button. In the menus the pad stands
+ * in for the keyboard: D-pad or stick to move the highlight, A to choose, B
+ * (or Start, or Back) to go back or resume, X to clear a binding, and LB / RB
+ * to change tab on the settings screen.
  *
  * <p>Like the keys, the actions go through {@link InputState}, so a pad and
  * a keyboard can be used together. Only a press made during play counts in
@@ -20,27 +19,41 @@ import java.util.function.IntConsumer;
  */
 final class PadControls {
 
-    /** What the pad is driving. */
-    enum Mode { PLAY, END_SCREEN, MENU }
+    /** What the pad is driving ({@code BIND}: the next button pressed is to be bound to something). */
+    enum Mode { PLAY, END_SCREEN, MENU, BIND }
 
     // The stick's four directions, as extra buttons next to PadState's.
     static final int STICK_LEFT = 1 << 12, STICK_RIGHT = 1 << 13, STICK_UP = 1 << 14, STICK_DOWN = 1 << 15;
     // The stick counts as pushed past PRESS, and as let go below RELEASE (so it can't chatter).
     static final double PRESS = 0.5, RELEASE = 0.35;
 
+    private final Padmap padmap;
     private int held;  // buttons (and stick directions) held at the last update
     private int live;  // of those, the ones pressed during play (they drive actions)
+
+    PadControls(Padmap padmap) {
+        this.padmap = padmap;
+    }
 
     /**
      * Read one state. In play, presses and releases go to {@code input} (and
      * on to {@code in}); keys for the panel (pause, the end-screen button,
-     * menu navigation) go to {@code key}.
+     * menu navigation) go to {@code key}. When binding, the buttons
+     * themselves go to {@code key} (the stick doesn't).
      */
     void update(PadState s, Mode mode, InputState input, World.Input in, IntConsumer key) {
         int now = s.connected() ? s.buttons() | stickButtons(s) : 0;
         int pressed = now & ~held, released = held & ~now;
         held = now;
 
+        if (mode == Mode.BIND) {
+            for (int bit = 1; bit <= PadState.DPAD_RIGHT; bit <<= 1) {
+                if ((pressed & bit) == 0) continue;
+                key.accept(bit);
+                return; // one is enough
+            }
+            return;
+        }
         if (mode == Mode.MENU) {
             letGo(live, input, in);
             live = 0;
@@ -50,6 +63,7 @@ final class PadControls {
             if (any(pressed, PadState.DPAD_RIGHT | STICK_RIGHT)) key.accept(KeyEvent.VK_RIGHT);
             if (any(pressed, PadState.LB)) key.accept(KeyEvent.VK_PAGE_UP);
             if (any(pressed, PadState.RB)) key.accept(KeyEvent.VK_PAGE_DOWN);
+            if (any(pressed, PadState.X)) key.accept(KeyEvent.VK_DELETE);
             if (any(pressed, PadState.A)) key.accept(KeyEvent.VK_ENTER);
             if (any(pressed, PadState.B | PadState.START | PadState.BACK)) key.accept(KeyEvent.VK_ESCAPE);
             return;
@@ -59,7 +73,7 @@ final class PadControls {
         live &= ~released;
         for (int bit = 1; bit <= STICK_DOWN; bit <<= 1) {
             if ((pressed & bit) == 0) continue;
-            Action a = actionFor(bit);
+            Action a = padmap.actionFor(bit);
             if (a == null) continue;
             live |= bit;
             input.pad(a, bit, true, in);
@@ -68,37 +82,10 @@ final class PadControls {
         if (mode == Mode.END_SCREEN && any(pressed, PadState.A)) key.accept(KeyEvent.VK_ENTER);
     }
 
-    /** The action a pad button (or stick direction) does in play, or null. */
-    static Action actionFor(int bit) {
-        return switch (bit) {
-            case PadState.DPAD_LEFT, STICK_LEFT -> Action.LEFT;
-            case PadState.DPAD_RIGHT, STICK_RIGHT -> Action.RIGHT;
-            case PadState.DPAD_DOWN, STICK_DOWN -> Action.DOWN;
-            case PadState.A, PadState.DPAD_UP -> Action.JUMP;
-            case PadState.X, PadState.RB -> Action.DASH;
-            case PadState.B -> Action.SLAM;
-            case PadState.Y, PadState.LB -> Action.FORM;
-            default -> null;
-        };
-    }
-
-    /** What the settings screen calls the buttons that do {@code a}: {@link #actionFor} the other way round. */
-    static String[] buttonNames(Action a) {
-        return switch (a) {
-            case LEFT -> new String[] {"Stick", "D-pad ←"};
-            case RIGHT -> new String[] {"Stick", "D-pad →"};
-            case DOWN -> new String[] {"Stick", "D-pad ↓"};
-            case JUMP -> new String[] {"A", "D-pad ↑"};
-            case DASH -> new String[] {"X", "RB"};
-            case SLAM -> new String[] {"B"};
-            case FORM -> new String[] {"Y", "LB"};
-        };
-    }
-
-    private static void letGo(int bits, InputState input, World.Input in) {
+    private void letGo(int bits, InputState input, World.Input in) {
         for (int bit = 1; bit <= STICK_DOWN; bit <<= 1) {
             if ((bits & bit) == 0) continue;
-            Action a = actionFor(bit);
+            Action a = padmap.actionFor(bit);
             if (a != null) input.pad(a, bit, false, in);
         }
     }

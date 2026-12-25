@@ -725,7 +725,7 @@ public final class RouteTest {
                 case 4 -> { // ledge C to the wide void's edge (for the pearl, wait for the wisp's beat)
                     in.move(x < 2775 ? 1 : 0);
                     boolean onBeat = !getPearl
-                            || Math.floorMod(Math.round((w.clock() - pearlBeat) * 60), 144) == 0;
+                            || Math.floorMod(Math.round((w.levelTime() - pearlBeat) * 60), 144) == 0;
                     if (p.onGround() && x >= 2775 && onBeat) { in.pressJump(); phase = 5; }
                 }
                 case 5 -> { if (wispHop(w, in, 1, slam, 0)) phase = 6; }

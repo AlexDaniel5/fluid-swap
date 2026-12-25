@@ -63,7 +63,7 @@ public sealed interface WorldEvent {
     /** Died at (x, y). */
     record Died(World.DeathCause cause, double x, double y) implements WorldEvent {}
 
-    /** Respawned on its own after a death other than an urchin's (not a retry or restart, which the caller asks for). */
+    /** Respawned after a death (not a restart, which the caller asks for). */
     record Respawned() implements WorldEvent {}
 
     /** Landed on the flag after {@code time} seconds of play, carrying the pearl or not. */

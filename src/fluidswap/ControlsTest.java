@@ -26,6 +26,8 @@ public final class ControlsTest {
         testSaveAndLoad();
         testHeldAcrossTwoKeys();
         testOnePressPerPress();
+        testOneJumpPerPress();
+        testHeldJumpStillSwimsAndClimbs();
         testControlsTabFlow();
         testSettingsNavigation();
         testSettingsMouse();
@@ -37,6 +39,10 @@ public final class ControlsTest {
         testPadStickHysteresis();
         testGamepadHotPlug();
         testPadCheck();
+        testPadBindingRules();
+        testPadBindingsSaved();
+        testPadSlotsOnTheControlsTab();
+        testReboundPadInPlay();
         testNativeCall();
         testLevelSelectArrows();
 
@@ -175,6 +181,98 @@ public final class ControlsTest {
         check("after clear, a press counts again", n == 3);
     }
 
+    /** A long dry floor, with the player standing on it. */
+    private static World floor() {
+        World w = new World(new Player(500, 480, 20));
+        w.addBlock(new Block(0, 500, 6000, 60, Block.Type.SOLID));
+        return w;
+    }
+
+    private static int jumps(World w, InputState in, int steps) {
+        int n = 0;
+        for (int i = 0; i < steps; i++) {
+            in.applyTo(w.input());
+            w.step(1 / 60.0);
+            for (WorldEvent e : w.events()) if (e instanceof WorldEvent.Jumped) n++;
+        }
+        return n;
+    }
+
+    /** A jump is a press, not a held key: holding it used to hop for as long as it was down. */
+    private static void testOneJumpPerPress() {
+        World w = floor();
+        InputState in = new InputState(new Keymap());
+        settle(w, in, 30);
+        in.key(KeyEvent.VK_SPACE, true, w.input());
+        int n = 0;
+        for (int i = 0; i < 300; i++) {
+            if (i > 30 && i % 2 == 0) in.key(KeyEvent.VK_SPACE, true, w.input()); // key repeat
+            n += jumps(w, in, 1);
+        }
+        check("jump held for 5 s, key repeat and all, jumps once (" + n + ")", n == 1 && w.player.onGround());
+        in.key(KeyEvent.VK_W, true, w.input());
+        check("nor does a second jump key pressed while the first is down", jumps(w, in, 30) == 0);
+        in.key(KeyEvent.VK_W, false, w.input());
+        in.key(KeyEvent.VK_SPACE, false, w.input());
+        settle(w, in, 1);
+        in.key(KeyEvent.VK_SPACE, true, w.input());
+        check("letting go and pressing again does", jumps(w, in, 90) == 1);
+
+        // Pressed again on the way down, just before landing: the buffer still
+        // jumps on touchdown, and since the key is down it is a full jump.
+        in.key(KeyEvent.VK_SPACE, false, w.input());
+        settle(w, in, 30);
+        in.key(KeyEvent.VK_SPACE, true, w.input());
+        settle(w, in, 10);
+        in.key(KeyEvent.VK_SPACE, false, w.input());
+        while (w.player.vy() < 0 || w.player.bottom() < 500 - 25) settle(w, in, 1);
+        in.key(KeyEvent.VK_SPACE, true, w.input());
+        double top = 500;
+        n = 0;
+        for (int i = 0; i < 60; i++) {
+            n += jumps(w, in, 1);
+            if (n > 0) top = Math.min(top, w.player.bottom());
+        }
+        check("a press just before landing jumps on touchdown, to full height (" + Math.round(500 - top) + " px)",
+                n == 1 && 500 - top > 130);
+
+        World p = floor();
+        InputState pi = new InputState(new Keymap());
+        PadControls pc = new PadControls(new Padmap());
+        settle(p, pi, 30);
+        n = 0;
+        for (int i = 0; i < 300; i++) {
+            pc.update(pad(PadState.A), PadControls.Mode.PLAY, pi, p.input(), k -> { });
+            n += jumps(p, pi, 1);
+        }
+        check("a pad's A held for 5 s jumps once too (" + n + ")", n == 1);
+    }
+
+    /** What holding jump is for: rising through water and out of it, and climbing a waterfall. */
+    private static void testHeldJumpStillSwimsAndClimbs() {
+        World w = floor();
+        w.addWater(new Water(300, 100, 600, 400));
+        InputState in = new InputState(new Keymap());
+        settle(w, in, 30);
+        in.key(KeyEvent.VK_SPACE, true, w.input());
+        double top = 500;
+        for (int i = 0; i < 180; i++) {
+            settle(w, in, 1);
+            top = Math.min(top, w.player.y());
+        }
+        check("held from a pool's floor, it swims up and bursts out (to " + Math.round(top) + ", surface 100)", top < 0);
+
+        World f = floor();
+        f.addWaterfall(new Waterfall(450, 100, 100, 400));
+        InputState fi = new InputState(new Keymap());
+        settle(f, fi, 30);
+        fi.key(KeyEvent.VK_SPACE, true, f.input());
+        double y0 = f.player.y();
+        settle(f, fi, 120);
+        check("held in a waterfall, it climbs (" + Math.round(y0 - f.player.y()) + " px in 2 s)",
+                y0 - f.player.y() > 150);
+    }
+
     private static void settle(World w, InputState in, int steps) {
         for (int i = 0; i < steps; i++) {
             in.applyTo(w.input());
@@ -194,7 +292,7 @@ public final class ControlsTest {
     }
 
     private static SettingsScreen settingsScreen(Keymap k, Settings st, AudioManager audio, boolean[] full) {
-        return new SettingsScreen(k, st, audio, new AudioControls(audio, st), () -> full[0], on -> full[0] = on);
+        return new SettingsScreen(k, new Padmap(), st, audio, new AudioControls(audio, st), () -> full[0], on -> full[0] = on);
     }
 
     private static void testControlsTabFlow() {
@@ -254,6 +352,13 @@ public final class ControlsTest {
         s.key(KeyEvent.VK_ENTER);
         check("Enter on Fullscreen switches the window", full[0]);
         s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_RIGHT);
+        check("Game speed starts at 100%, and goes no higher", st.gameSpeed() == 100);
+        s.key(KeyEvent.VK_LEFT);
+        check("← slows the game to 90%", st.gameSpeed() == 90);
+        for (int i = 0; i < 9; i++) s.key(KeyEvent.VK_LEFT);
+        check("... and no further than 50%", st.gameSpeed() == 50);
+        s.key(KeyEvent.VK_DOWN);
         s.key(KeyEvent.VK_LEFT);
         check("← switches Screen shake off", !st.screenShake());
         s.key(KeyEvent.VK_LEFT);
@@ -262,7 +367,7 @@ public final class ControlsTest {
         s.key(KeyEvent.VK_SPACE);
         s.key(KeyEvent.VK_DOWN);
         s.key(KeyEvent.VK_ENTER);
-        check("the ghost and the hints switch too", !st.ghostShown() && !st.controlHints());
+        check("the ghost and the tips switch too", !st.ghostShown() && !st.tipsShown());
         s.key(KeyEvent.VK_DOWN);
         check("Back is below the last row", s.key(KeyEvent.VK_ENTER));
 
@@ -401,7 +506,7 @@ public final class ControlsTest {
     private static void testPadInPlay() {
         World w = Level.build(2); // dry ground
         InputState in = new InputState(new Keymap());
-        PadControls pc = new PadControls();
+        PadControls pc = new PadControls(new Padmap());
         java.util.List<Integer> keys = new java.util.ArrayList<>();
         settle(w, in, 60);
         pc.update(pad(PadState.A), PadControls.Mode.PLAY, in, w.input(), keys::add);
@@ -436,15 +541,10 @@ public final class ControlsTest {
         check("A on an end screen is the button (Enter)", keys.equals(java.util.List.of(KeyEvent.VK_ENTER)));
     }
 
-    private static final java.util.Map<String, Integer> PAD_BITS = java.util.Map.of(
-            "A", PadState.A, "B", PadState.B, "X", PadState.X, "Y", PadState.Y, "LB", PadState.LB,
-            "RB", PadState.RB, "D-pad ←", PadState.DPAD_LEFT, "D-pad →", PadState.DPAD_RIGHT,
-            "D-pad ↑", PadState.DPAD_UP, "D-pad ↓", PadState.DPAD_DOWN);
-
     private static void testPadInMenus() {
         World w = Level.build(2);
         InputState in = new InputState(new Keymap());
-        PadControls pc = new PadControls();
+        PadControls pc = new PadControls(new Padmap());
         java.util.List<Integer> keys = new java.util.ArrayList<>();
         pc.update(pad(PadState.DPAD_DOWN), PadControls.Mode.MENU, in, w.input(), keys::add);
         pc.update(pad(PadState.DPAD_DOWN), PadControls.Mode.MENU, in, w.input(), keys::add); // still held
@@ -457,13 +557,6 @@ public final class ControlsTest {
         pc.update(pad(0), PadControls.Mode.MENU, in, w.input(), tabs::add);
         check("LB and RB change tab (Page Up / Page Down)",
                 tabs.equals(java.util.List.of(KeyEvent.VK_PAGE_UP, KeyEvent.VK_PAGE_DOWN)));
-        for (Action a : Action.values()) {
-            for (String name : PadControls.buttonNames(a)) {
-                Integer bit = PAD_BITS.get(name);
-                if (bit == null) continue; // the stick
-                check("the Controls tab is right that " + name + " is: " + a.label, PadControls.actionFor(bit) == a);
-            }
-        }
         check("in the menus the pad presses ↓ (once), → (stick), Enter (A) and Esc (B): " + keys,
                 keys.equals(java.util.List.of(KeyEvent.VK_DOWN, KeyEvent.VK_RIGHT, KeyEvent.VK_ENTER,
                         KeyEvent.VK_ESCAPE)));
@@ -499,7 +592,7 @@ public final class ControlsTest {
     private static void testPadStickHysteresis() {
         World w = Level.build(2);
         InputState in = new InputState(new Keymap());
-        PadControls pc = new PadControls();
+        PadControls pc = new PadControls(new Padmap());
         java.util.List<Integer> keys = new java.util.ArrayList<>();
         double[] xs = {0.3, 0.55, 0.45, 0.4, 0.3, 0.6};
         for (double x : xs) {
@@ -536,17 +629,119 @@ public final class ControlsTest {
     }
 
     private static void testPadCheck() {
-        String line = PadCheck.describe(new PadState(true, PadState.A | PadState.RB | PadState.START, -0.8, 0));
+        String line = PadCheck.describe(new PadState(true, PadState.A | PadState.RB | PadState.START, -0.8, 0), new Padmap());
         check("padcheck names the buttons, the stick and the actions (" + line + ")",
                 line.startsWith("A RB START ") && line.contains("stick -0.80 +0.00")
                         && line.endsWith("-> JUMP, DASH, PAUSE, LEFT"));
-        check("padcheck with nothing held", PadCheck.describe(pad(0)).startsWith("(no buttons)")
-                && PadCheck.describe(pad(0)).endsWith("-> nothing"));
+        check("padcheck with nothing held", PadCheck.describe(pad(0), new Padmap()).startsWith("(no buttons)")
+                && PadCheck.describe(pad(0), new Padmap()).endsWith("-> nothing"));
         PadState still = new PadState(true, 0, 0.30, 0);
         check("padcheck ignores a stick drift under 0.1 but prints a button or a bigger move",
                 !PadCheck.worthPrinting(still, new PadState(true, 0, 0.35, 0.05))
                         && PadCheck.worthPrinting(still, new PadState(true, PadState.B, 0.30, 0))
                         && PadCheck.worthPrinting(still, new PadState(true, 0, 0.45, 0)));
+    }
+
+    private static void testPadBindingRules() {
+        Padmap m = new Padmap();
+        check("by default A jumps, X and RB dash, B slams, Y and LB switch form",
+                m.names(Action.JUMP, "/").equals("A/D-pad ↑") && m.names(Action.DASH, "/").equals("X/RB")
+                && m.names(Action.SLAM, "/").equals("B") && m.names(Action.FORM, "/").equals("Y/LB"));
+        check("the stick and the D-pad move", m.names(Action.LEFT, "/").equals("Stick ←/D-pad ←")
+                && m.names(Action.RIGHT, "/").equals("Stick →/D-pad →") && m.names(Action.DOWN, "/").equals("Stick ↓/D-pad ↓"));
+        check("two buttons swap", m.bind(Action.JUMP, 0, PadState.B) == null
+                && m.actionFor(PadState.B) == Action.JUMP && m.actionFor(PadState.A) == Action.SLAM);
+        check("Start is refused", m.bind(Action.DASH, 0, PadState.START) != null);
+        check("so is anything that isn't one button", m.bind(Action.DASH, 0, PadState.A | PadState.B) != null
+                && m.bind(Action.DASH, 0, PadControls.STICK_UP) != null && m.bind(Action.DASH, 0, 0) != null);
+        check("the stick's slots can't be changed or cleared", m.bind(Action.LEFT, 0, PadState.BACK) != null
+                && m.clear(Action.LEFT, 0) != null && m.actionFor(PadControls.STICK_LEFT) == Action.LEFT);
+        check("the D-pad can be let go of (the stick is left)", m.clear(Action.LEFT, 1) == null
+                && m.actionFor(PadState.DPAD_LEFT) == null);
+        check("an action's last button can't", m.clear(Action.SLAM, 0) != null);
+        check("nor be taken for an empty slot", m.bind(Action.LEFT, 1, PadState.A) != null
+                && m.actionFor(PadState.A) == Action.SLAM);
+        check("Back, spare by default, can be used", m.bind(Action.SLAM, 1, PadState.BACK) == null
+                && m.actionFor(PadState.BACK) == Action.SLAM);
+    }
+
+    private static void testPadBindingsSaved() {
+        Padmap m = new Padmap();
+        m.bind(Action.DASH, 0, PadState.LB);
+        m.clear(Action.DOWN, 1);
+        FeatureTest.MemoryPrefs store = new FeatureTest.MemoryPrefs();
+        Settings st = Settings.at(store, i -> 1);
+        st.saveFrom(m);
+        Padmap back = new Padmap();
+        Keymap keys = new Keymap();
+        st.loadInto(back);
+        st.loadInto(keys);
+        check("the buttons are saved, apart from the keys", back.encode().equals(m.encode()) && !back.isDefault()
+                && keys.isDefault());
+        m.reset();
+        st.saveFrom(m);
+        check("the defaults leave nothing behind", store.entries.isEmpty());
+        String good = back.encode();
+        for (String bad : new String[] {"", "nonsense", good.replace("DASH=16", "DASH=128"), good.replace("DASH=16", "DASH=1"),
+            good.replace("LEFT=" + PadControls.STICK_LEFT, "LEFT=64"), good.replace("SLAM=2,0", "SLAM=0,0")}) {
+            Padmap into = new Padmap();
+            check("saved buttons that make no sense are ignored: " + (bad.length() > 60 ? bad.substring(0, 60) + "..." : bad),
+                    !bad.equals(good) && !into.decode(bad) && into.isDefault());
+        }
+    }
+
+    private static void testPadSlotsOnTheControlsTab() {
+        Keymap k = new Keymap();
+        Padmap m = new Padmap();
+        AudioManager audio = AudioManager.silent(() -> 0L);
+        Settings st = Settings.memoryOnly();
+        SettingsScreen s = new SettingsScreen(k, m, st, audio, new AudioControls(audio, st), () -> false, on -> { });
+        s.open(SettingsScreen.CONTROLS);
+        s.key(KeyEvent.VK_LEFT);     // from the first key, round to the last button: D-pad ←
+        s.key(KeyEvent.VK_ENTER);
+        check("a button's slot listens for the pad", s.capturing() && s.capturingButton());
+        s.key(KeyEvent.VK_J);
+        check("... and not for a key", s.capturingButton() && k.isDefault() && m.isDefault());
+        s.button(PadState.BACK);
+        check("the next button goes there", !s.capturing() && m.actionFor(PadState.BACK) == Action.LEFT);
+        s.key(KeyEvent.VK_ENTER);
+        s.button(PadState.START);
+        check("Start gives up", !s.capturing() && m.actionFor(PadState.BACK) == Action.LEFT);
+        s.key(KeyEvent.VK_ENTER);
+        s.key(KeyEvent.VK_ESCAPE);
+        check("so does Esc", !s.capturing() && m.actionFor(PadState.BACK) == Action.LEFT);
+        s.key(KeyEvent.VK_DELETE);
+        check("Delete clears it", m.actionFor(PadState.BACK) == null);
+        s.key(KeyEvent.VK_LEFT);     // the stick
+        s.key(KeyEvent.VK_ENTER);
+        check("the stick's slot doesn't listen", !s.capturing());
+        s.key(KeyEvent.VK_LEFT);     // the last key's slot
+        s.key(KeyEvent.VK_ENTER);
+        check("a key's slot listens for a key", s.capturing() && !s.capturingButton());
+        s.key(KeyEvent.VK_J);
+        for (int i = 0; i < Action.values().length; i++) s.key(KeyEvent.VK_DOWN);
+        s.key(KeyEvent.VK_ENTER);
+        check("Reset brings back the keys and the buttons", k.isDefault() && m.isDefault());
+    }
+
+    private static void testReboundPadInPlay() {
+        World w = Level.build(2);
+        InputState in = new InputState(new Keymap());
+        Padmap m = new Padmap();
+        m.bind(Action.FORM, 0, PadState.A);
+        PadControls pc = new PadControls(m);
+        settle(w, in, 60);
+        pc.update(pad(PadState.A), PadControls.Mode.PLAY, in, w.input(), k -> { });
+        int n = switches(w, in, 5);
+        check("A, put on the form switch, switches and doesn't jump", n == 1 && w.player.onGround());
+        java.util.List<Integer> keys = new java.util.ArrayList<>();
+        pc.update(pad(0), PadControls.Mode.MENU, in, w.input(), keys::add);
+        pc.update(pad(PadState.A), PadControls.Mode.MENU, in, w.input(), keys::add);
+        check("in the menus A still chooses", keys.equals(java.util.List.of(KeyEvent.VK_ENTER)));
+        keys.clear();
+        pc.update(pad(PadState.A | PadState.X), PadControls.Mode.BIND, in, w.input(), keys::add);
+        check("while binding, a new press is handed over as it is, and a held one isn't",
+                keys.equals(java.util.List.of(PadState.X)));
     }
 
     private static void testNativeCall() {
@@ -589,10 +784,12 @@ public final class ControlsTest {
         check("a number past the last level chooses nothing",
                 Level.COUNT >= 9 || m.levelSelectKey(KeyEvent.VK_9) == -1);
         m.levelSelectKey(KeyEvent.VK_DOWN);
-        check("↓ reaches the Settings button, and Enter opens it",
+        check("↓ stops at the last row", m.levelHighlighted() == Level.COUNT - 1);
+        for (int i = 0; i <= Level.COUNT; i++) m.levelSelectKey(KeyEvent.VK_UP); // (past the first row, however many there are)
+        check("↑ from the top reaches the settings gear, and Enter opens it",
                 m.levelHighlighted() == -1 && m.levelSelectKey(KeyEvent.VK_ENTER) == Menu.OPEN_SETTINGS);
-        m.levelSelectKey(KeyEvent.VK_UP);
-        check("↑ goes back to the level", m.levelHighlighted() == Level.COUNT - 1);
+        m.levelSelectKey(KeyEvent.VK_DOWN);
+        check("↓ goes back to the levels", m.levelHighlighted() >= 0);
         m.openPause();
         m.pauseKey(KeyEvent.VK_DOWN);
         m.pauseKey(KeyEvent.VK_DOWN);

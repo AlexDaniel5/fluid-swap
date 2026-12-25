@@ -63,3 +63,9 @@ brazier 4040 800 e
 block   4200 0 40 760 solid
 gate    4200 760 40 240 e
 finish  4340 900 160 110
+
+# Tips, shown while the player is in the box. They aren't part of the layout:
+# changing them leaves best times and ghosts alone.
+hint 340 700 460 300  Fire lights a brazier, and its gate opens. {switch} Switch, and touch it
+hint 1560 700 340 300  This gate opens when its brazier is out. Water douses it
+hint 1940 700 60 300  {jump} Jump, {slam} slam onto the wisp, and {dash} dash off the bounce

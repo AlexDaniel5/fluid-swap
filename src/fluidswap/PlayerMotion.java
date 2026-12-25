@@ -31,7 +31,7 @@ import static fluidswap.World.WATER_SWIM_UP_SPEED;
 import static fluidswap.World.WATER_TURN;
 
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -246,14 +246,22 @@ final class PlayerMotion {
     }
 
     /**
-     * Move the player by (dx, dy) and resolve it against solid blocks and
-     * one-way platforms. Sets {@code onGround} if anything is landed on.
+     * Move the player by (dx, dy) and resolve it against one-way platforms
+     * and solid blocks. Sets {@code onGround} if anything is landed on.
+     *
+     * <p>Where blocks meet, the player can touch two at once: the one it is
+     * really on, and a sliver of its neighbour, whose nearest way out may be
+     * through its end (which would stop a walk dead) or its hidden top (which
+     * would "land" on the side of a wall). So platforms go first, then the
+     * blocks from the largest contact to the smallest: being put back on the
+     * surface it is really on takes the player clear of the sliver too.
      */
     private void moveAndCollide(double dx, double dy) {
         double prevBottom = player.bottom(); // feet before this substep (one-way platforms)
         player.moveBy(dx, dy);
+        landOnPlatforms(prevBottom);
 
-        for (Rect b : solids()) {
+        for (Rect b : solidsByContact()) {
             Collision.Hit hit = Collision.resolve(player, b);
             if (!hit.collided) {
                 continue;
@@ -272,9 +280,14 @@ final class PlayerMotion {
                 player.setOnGround(true);
             }
         }
+    }
 
-        // One-way platforms: a descending player that was above the line last
-        // substep lands on top; a rising player passes straight up through it.
+    /**
+     * One-way platforms: a descending player whose feet were above the line
+     * last substep ({@code prevBottom}) lands on top; a rising player passes
+     * straight up through it.
+     */
+    private void landOnPlatforms(double prevBottom) {
         for (Platform pf : platforms) {
             if (player.vy() >= 0
                     && player.right() > pf.left() && player.left() < pf.right()
@@ -288,13 +301,24 @@ final class PlayerMotion {
         }
     }
 
-    /** Everything solid right now: the blocks and the shut gates. */
-    private List<Rect> solids() {
-        if (gates.isEmpty()) return Collections.unmodifiableList(blocks);
+    /** True if the player is inside something solid. */
+    boolean blocked() {
+        for (Rect r : solidsByContact()) {
+            if (Collision.intersects(player, r)) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Everything solid right now (the blocks and the shut gates), from the
+     * largest overlap with the player to none.
+     */
+    private List<Rect> solidsByContact() {
         List<Rect> all = new ArrayList<>(blocks);
         for (Gate g : gates) {
             if (!g.open()) all.add(g);
         }
+        all.sort(Comparator.comparingDouble(r -> -r.overlapArea(player)));
         return all;
     }
 }

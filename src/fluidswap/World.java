@@ -3,6 +3,7 @@ package fluidswap;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Holds the player, terrain, and water, and advances the simulation. Kept free
@@ -136,7 +137,13 @@ public final class World {
     public static final double WISP_SLAM_COOLDOWN = 0.12; // s, shorter than a normal slam's
 
     public final Player player;
+    // The blocks standing now, and all of the level's blocks in the order they
+    // were added. A slam takes its CRACKED slabs out of the first; every
+    // respawn puts the first back to the second, so a death can't leave the
+    // level unwinnable or permanently opened, and a mended level is the same
+    // as a freshly built one, down to the order.
     private final List<Block> blocks = new ArrayList<>();
+    private final List<Block> layoutBlocks = new ArrayList<>();
     private final List<Water> waters = new ArrayList<>();
     private final List<Waterfall> waterfalls = new ArrayList<>();
     private final List<Finish> finishes = new ArrayList<>();
@@ -148,10 +155,7 @@ public final class World {
     private final List<Wisp> wisps = new ArrayList<>();         // patrolling enemies (slam to pop)
     private final List<Brazier> braziers = new ArrayList<>();   // elemental switches
     private final List<Gate> gates = new ArrayList<>();         // solid until their braziers say so
-
-    // Seconds since the level started or was restarted, including deaths
-    // (unlike levelTime, it runs on the "YOU DIED" screen). Drives the wisps.
-    private double clock;
+    private final List<HintZone> hints = new ArrayList<>();     // tips for the HUD to show (no effect on play)
 
     // World size in px (the camera clamps to it). Defaults to level 1's size.
     private double width = Level.WIDTH;
@@ -162,9 +166,9 @@ public final class World {
     // A slam smashes the floor only when every block under the feet is
     // CRACKED (and not a one-way platform). Feet within this distance of a block's top count as standing on it.
     private static final double SUPPORT_TOLERANCE = 0.5; // px
-    // CRACKED blocks smashed by a slam; put back on respawn/restart so a death
-    // can't leave the level unwinnable or permanently opened.
-    private final List<Block> brokenBlocks = new ArrayList<>();
+    // Overhanging the solid floor beside a slab by up to this much still
+    // smashes it: the slam slides the player off that edge first.
+    public static final double SLAM_EDGE_FORGIVENESS = 10.0; // px
 
     /**
      * What the controller wants, set through {@link World#input()}. Held
@@ -219,7 +223,7 @@ public final class World {
     private double finishAnchorX, finishAnchorY;
 
     // Seconds of play since the level started or was restarted: the speedrun
-    // timer. It stops when the level is finished and keeps running through a
+    // timer, and what the wisps move by. It stops when the level is finished and keeps running through a
     // death, so dying costs time. It only advances in step(), so pauses and
     // the view's hit-stop freezes don't count.
     private double levelTime = 0;
@@ -251,7 +255,7 @@ public final class World {
     public double spawnX() { return spawnX; }
     public double spawnY() { return spawnY; }
 
-    public void addBlock(Block b) { blocks.add(b); }
+    public void addBlock(Block b) { blocks.add(b); layoutBlocks.add(b); }
     public void addWater(Water w) { waters.add(w); }
     public void addWaterfall(Waterfall f) { waterfalls.add(f); }
     public void addFinish(Finish g) { finishes.add(g); }
@@ -260,12 +264,15 @@ public final class World {
     public void addUrchin(Urchin u) { urchins.add(u); }
     public void addPearl(Pearl p) { pearls.add(p); }
     public void addCheckpoint(Checkpoint c) { checkpoints.add(c); }
-    public void addWisp(Wisp w) { wisps.add(w); w.moveTo(clock); }
+    public void addWisp(Wisp w) { wisps.add(w); w.moveTo(levelTime); }
     public void addBrazier(Brazier b) { braziers.add(b); updateGates(true); }
     public void addGate(Gate g) { gates.add(g); updateGates(true); }
+    public void addHint(HintZone h) { hints.add(h); }
 
     // Read-only views of the level's contents (blocks changes as slabs break).
     public List<Block> blocks() { return Collections.unmodifiableList(blocks); }
+    /** Every block of the level as it was built, smashed slabs included. */
+    public List<Block> layoutBlocks() { return Collections.unmodifiableList(layoutBlocks); }
     public List<Water> waters() { return Collections.unmodifiableList(waters); }
     public List<Waterfall> waterfalls() { return Collections.unmodifiableList(waterfalls); }
     public List<Finish> finishes() { return Collections.unmodifiableList(finishes); }
@@ -277,9 +284,16 @@ public final class World {
     public List<Wisp> wisps() { return Collections.unmodifiableList(wisps); }
     public List<Brazier> braziers() { return Collections.unmodifiableList(braziers); }
     public List<Gate> gates() { return Collections.unmodifiableList(gates); }
+    public List<HintZone> hints() { return Collections.unmodifiableList(hints); }
 
-    /** Seconds since the level started or restarted (deaths and the "YOU DIED" wait included). */
-    public double clock() { return clock; }
+    /** The tip for where the player is now, or null. (Where two zones overlap, the later in the file.) */
+    public HintZone hintHere() {
+        HintZone here = null;
+        for (HintZone h : hints) {
+            if (Collision.intersects(player, h)) here = h;
+        }
+        return here;
+    }
 
     /** The checkpoint a death now respawns at, or null (the level's spawn). */
     public Checkpoint activeCheckpoint() { return activeCheckpoint; }
@@ -299,7 +313,7 @@ public final class World {
     /** The speedrun timer: seconds of play since the level started or restarted. */
     public double levelTime() { return levelTime; }
 
-    /** True from a death until the respawn (or, for an urchin, until {@link #retry}). */
+    /** True from a death until the respawn, {@link #DEATH_DURATION} later. */
     public boolean isDead() { return dead; }
     /** Seconds since the death. */
     public double deathElapsed() { return deathElapsed; }
@@ -308,8 +322,6 @@ public final class World {
     public double deathY() { return deathY; }
     /** What killed the player (the most recent death). */
     public DeathCause deathCause() { return deathCause; }
-    /** True for an urchin death, which waits on the "YOU DIED" screen for a retry. */
-    public boolean killedByEnemy() { return dead && deathCause == DeathCause.URCHIN; }
 
     public double width() { return width; }
     public double height() { return height; }
@@ -348,10 +360,10 @@ public final class World {
         events.clear();
         for (Gate g : gates) g.tick(dt);
         if (!finished) {
-            clock += dt;
+            levelTime += dt;
             for (Wisp wisp : wisps) {
                 wisp.tick(dt);
-                wisp.moveTo(clock);
+                wisp.moveTo(levelTime);
             }
         }
         if (finished) {
@@ -370,15 +382,9 @@ public final class World {
             return;
         }
 
-        // A death costs the same time whatever killed you: the "YOU DIED"
-        // screen after an urchin waits on the player, and that wait is free.
-        if (!dead || deathElapsed < DEATH_DURATION) {
-            levelTime += dt;
-        }
-
         if (dead) {
             // Death sequence: frozen at the death spot, input ignored, then
-            // respawn once the effect has played out (an urchin death waits for retry()).
+            // respawn once the effect has played out.
             deathElapsed += dt;
             input.clearAll(); // ignored until play resumes
             motion.forgetJump();
@@ -387,7 +393,7 @@ public final class World {
             player.setVel(0, 0);
             player.setX(deathX);
             player.setY(deathY);
-            if (deathCause != DeathCause.URCHIN && deathElapsed >= DEATH_DURATION) {
+            if (deathElapsed >= DEATH_DURATION) {
                 respawn();
                 events.add(new WorldEvent.Respawned());
             }
@@ -663,36 +669,57 @@ public final class World {
     /**
      * If the slam landed only on CRACKED blocks, smash them away and drop the
      * player off the ground. Anything solid or a one-way platform underfoot
-     * means the floor holds (and the slam bounces as usual).
+     * means the floor holds (and the slam bounces as usual), unless it is just
+     * the edge of the floor beside the slab ({@link #SLAM_EDGE_FORGIVENESS}).
      */
     private boolean smashCrackedFloor() {
         if (motion.onPlatform()) {
             return false;
         }
-        for (Gate g : gates) {
-            boolean under = !g.open() && g.right() > player.left() && g.left() < player.right()
-                    && Math.abs(g.top() - player.bottom()) <= SUPPORT_TOLERANCE;
-            if (under) return false; // a shut gate never breaks
-        }
-        List<Block> support = new ArrayList<>();
-        for (Block b : blocks) {
-            boolean under = b.right() > player.left() && b.left() < player.right()
-                    && Math.abs(b.top() - player.bottom()) <= SUPPORT_TOLERANCE;
-            if (under) {
-                if (b.type != Block.Type.CRACKED) return false;
-                support.add(b);
-            }
-        }
-        if (support.isEmpty()) {
+        double x = player.x();
+        player.moveBy(slideOffEdge(), 0);
+        List<Block> support = crackedSupport();
+        if (support.isEmpty() || motion.blocked()) {
+            player.setX(x);
             return false;
         }
-        for (Block b : support) {
-            blocks.remove(b);
-            brokenBlocks.add(b);
-        }
+        blocks.removeAll(support);
         events.add(new WorldEvent.BlocksBroken(List.copyOf(support)));
         player.setOnGround(false);
         return true;
+    }
+
+    /** How far to slide sideways to clear solid floor that is only just under one side of the feet (or 0). */
+    private double slideOffEdge() {
+        double slide = 0;
+        for (Block b : blocks) {
+            if (b.type == Block.Type.CRACKED || !underfoot(b)) continue;
+            double fromLeft = b.right() - player.left(), fromRight = player.right() - b.left();
+            double off = fromLeft < fromRight ? fromLeft : -fromRight;
+            if (Math.abs(off) > SLAM_EDGE_FORGIVENESS || slide != 0) return 0; // well under the feet, or both sides
+            slide = off;
+        }
+        return slide;
+    }
+
+    /** The CRACKED blocks the player is standing on, or none if anything else is holding it up too. */
+    private List<Block> crackedSupport() {
+        for (Gate g : gates) {
+            if (!g.open() && underfoot(g)) return List.of(); // a shut gate never breaks
+        }
+        List<Block> support = new ArrayList<>();
+        for (Block b : blocks) {
+            if (!underfoot(b)) continue;
+            if (b.type != Block.Type.CRACKED) return List.of();
+            support.add(b);
+        }
+        return support;
+    }
+
+    /** True if the player's feet are on top of {@code r}. */
+    private boolean underfoot(Rect r) {
+        return r.right() > player.left() && r.left() < player.right()
+                && Math.abs(r.top() - player.bottom()) <= SUPPORT_TOLERANCE;
     }
 
     private void endSlam() {
@@ -730,17 +757,6 @@ public final class World {
     }
 
     /**
-     * Retry after an enemy death: back to the last checkpoint (or the spawn)
-     * with input cleared. The run goes on: the timer and death count are kept.
-     */
-    public void retry() {
-        if (!dead) return;
-        input.clearAll();
-        events.clear(); // the caller's own doing: nothing to report
-        respawn();
-    }
-
-    /**
      * Work out which edge of {@code w} the player just left through and record
      * the splash point on that edge. The player no longer overlaps {@code w},
      * so whichever side they're now fully past is the one they crossed (the
@@ -768,7 +784,6 @@ public final class World {
         finished = false;
         finishElapsed = 0;
         levelTime = 0;
-        clock = 0;
         deaths = 0;
         activeCheckpoint = null;
         for (Pearl pearl : pearls) pearl.banked = false;
@@ -801,14 +816,14 @@ public final class World {
         motion.forgetJump();
         dead = false;
         deathElapsed = 0;
-        blocks.addAll(brokenBlocks); // mend any floors smashed this life
+        blocks.clear();
+        blocks.addAll(layoutBlocks); // mend any floors smashed this life
         for (Pearl pearl : pearls) {
             if (!pearl.banked) pearl.collected = false; // a carried pearl is dropped
         }
-        brokenBlocks.clear();
         for (Wisp wisp : wisps) {
             wisp.reform();
-            wisp.moveTo(clock);
+            wisp.moveTo(levelTime);
         }
         for (Brazier b : braziers) b.reset(); // every life finds the switches as the level set them
         player.setX(respawnX());
